@@ -1,8 +1,9 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { SUPABASE_KEY, SUPABASE_URL } from "./lib/env";
+import { inMaintenance, staysOpen } from "./lib/maintenance";
 
-const PRIVATE = /^\/(dashboard|products|compare|history|alerts|notifications|subscription|settings|support|welcome|admin|mfa)(\/|$)/;
+const PRIVATE = /^\/(dashboard|products|compare|history|alerts|notifications|subscription|settings|support|welcome|accept|admin|mfa)(\/|$)/;
 
 export async function proxy(req: NextRequest) {
   const nonce = btoa(crypto.randomUUID());
@@ -13,6 +14,10 @@ export async function proxy(req: NextRequest) {
   ].join("; ");
   const headers = new Headers(req.headers);
   headers.set("x-nonce", nonce); headers.set("content-security-policy", csp);
+  if (!staysOpen(req.nextUrl.pathname) && (await inMaintenance())) {
+    const to = req.nextUrl.clone(); to.pathname = "/maintenance"; to.search = "";
+    return NextResponse.rewrite(to, { status: 503, request: { headers }, headers: { "content-security-policy": csp, "retry-after": "600" } });
+  }
   let res = NextResponse.next({ request: { headers } });
   const db = createServerClient(SUPABASE_URL, SUPABASE_KEY, {
     cookies: {

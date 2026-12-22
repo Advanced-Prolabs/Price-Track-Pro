@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { emptyIdentity, emptyResult, type ExtractionResult } from "@ptp/engine";
 import { db, makeListing, makeUser, watch } from "../../../tests/db/helpers";
 import { runJob, type Extractor, type Job } from "../src/jobs";
-import { dispatch, SendError, toEmail, type Message } from "../src/notify";
+import { dispatch, SendError, toEmail, toSms, type Message } from "../src/notify";
 import { quietUntil } from "../src/record";
 
 afterAll(() => db.end());
@@ -131,5 +131,16 @@ describe("sending", () => {
   it("escapes names and states prices exactly", () => { const e = toEmail("price_alert", { item: "<b>Drill</b>", retailer: "JB", type: "price_below", price_cents: 89900, previous_cents: 99900, threshold_cents: 90000, observed_at: "2027-01-10T02:00:00Z", monitored_product_id: "m" }, "https://app"); expect(e.html).not.toContain("<b>"); expect(e.text).toContain("$899.00 at JB, down 10% from $999.00"); expect(e.text).toContain("Your target: $900.00"); });
   it("does not resend an SMS with an unknown outcome", async () => {
     const u = await makeUser(); const d = await one(`insert into notification_deliveries (user_id, channel, template, status, next_attempt_at) values ($1, 'sms', 'price_alert', 'sending', now() - interval '1 minute') returning id`, u.id); let n = 0; await dispatch(db, { email: null, sms: { name: "t", send: async () => { n++; return ""; } }, appUrl: "" }); expect(n).toBe(0); expect((await state(d.id)).status).toBe("failed");
+  });
+  it("puts a way out in every alert, and never cuts it off", () => {
+    const d = { item: "A very long product name ".repeat(30), retailer: "JB", type: "price_below", price_cents: 89900, previous_cents: 99900, threshold_cents: 90000, observed_at: "2027-01-10T02:00:00Z", monitored_product_id: "m" }, from = { business: "Example Pty Ltd", contact: "help@example.test" };
+    const e = toEmail("price_alert", d, "https://app", "tok", from); expect(e.headers?.["List-Unsubscribe"]).toBe("<https://app/api/unsubscribe?t=tok&k=email_alerts>"); expect(e.text).toContain("https://app/unsubscribe?t=tok&k=email_alerts"); expect(e.text).toContain("Example Pty Ltd, help@example.test");
+    expect(toEmail("trial_ending", { ends_at: "2027-01-10T02:00:00Z" }, "https://app", "tok", from).headers?.["List-Unsubscribe"]).toContain("email_reminders");
+    expect(toSms("price_alert", d, "https://app", "tok", true, from)).toMatch(/https:\/\/app\/products\/m Example Pty Ltd\. Reply STOP to opt out$/); expect(toSms("price_alert", d, "https://app", "tok", false, from)).toContain("https://app/unsubscribe?t=tok&k=sms_alerts");
+  });
+  it("respects the reminder switch and wipes a failed phone code", async () => {
+    const u = await makeUser(); await db.query(`update notification_preferences set email_reminders = false where user_id = $1`, [u.id]); const a = await one(`insert into notification_deliveries (user_id, channel, template, data) values ($1, 'email', 'trial_ending', '{"ends_at":"2027-01-10T02:00:00Z"}') returning id`, u.id); const b = await one(`insert into notification_deliveries (user_id, channel, template, data) values ($1, 'sms', 'phone_code', '{"to":"+61412345678","code":"123456"}') returning id`, u.id);
+    await dispatch(db, { email: { name: "t", send: async () => "x" }, sms: { name: "t", send: async () => { throw new SendError("bad number", true); } }, appUrl: "" });
+    expect((await state(a.id)).status).toBe("unsubscribed"); expect((await one(`select status, data from notification_deliveries where id = $1`, b.id))).toEqual({ status: "failed", data: {} });
   });
 });
