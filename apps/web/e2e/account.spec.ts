@@ -20,7 +20,8 @@ test("explains clearly when a page cannot be tracked", async ({ page }) => {
 });
 test("resets a forgotten password", async ({ page }) => {
   const u = await makeUser({ trial: true }); await page.goto("/forgot"); await page.getByLabel("Email address").fill(u.email); await page.getByRole("button", { name: "Send link" }).click(); await expect(page.getByRole("status")).toBeVisible();
-  await page.goto(link((await mail(u.email, /reset/i)).HTML)); await page.getByLabel("New password").fill("another-long-one-7"); await page.getByRole("button", { name: "Save password" }).click(); await expect(page).toHaveURL(/dashboard/);
+  // Asked for on one device, opened on another.
+  await page.context().clearCookies(); await page.goto(link((await mail(u.email, /reset/i)).HTML)); await page.getByLabel("New password").fill("another-long-one-7"); await page.getByRole("button", { name: "Save password" }).click(); await expect(page).toHaveURL(/dashboard/);
   await page.context().clearCookies(); await signIn(page, u.email); await expect(page.getByText("don't match an account")).toBeVisible(); await signIn(page, u.email, "another-long-one-7"); await expect(page).toHaveURL(/dashboard/);
 });
 test("two-step sign-in, data download and account deletion", async ({ page }) => {

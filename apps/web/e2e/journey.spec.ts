@@ -18,6 +18,7 @@ test("a shopper signs up, tracks a product at two stores and is told when it get
   await expect(page.getByRole("status")).toContainText("Check buyer");
   await signIn(page, email); await expect(page.getByRole("alert").filter({ hasText: "Confirm your email" })).toBeVisible();
 
+  await page.context().clearCookies(); // The email may be opened on another device.
   await page.goto(link((await mail(email, /confirm/i)).HTML));
   await expect(page.getByRole("heading", { name: "Start your free trial" })).toBeVisible();
   await page.getByRole("checkbox").check(); await page.getByRole("button", { name: "Start free trial" }).click();
