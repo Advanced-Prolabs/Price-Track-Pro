@@ -60,4 +60,7 @@ for (let i = 0; i < slots; i++) void slot();
 void every(15_000, "heartbeat", beat, false);
 void every(30_000, "schedule", async (c) => { await c.query(`select private.recover_jobs()`); const n = (await c.query(`select private.enqueue_due_checks(500) as n`)).rows[0].n; if (n) log("info", "checks queued", { n }); });
 void every(3_000, "notify", () => dispatch(db, { ...providers, appUrl }), false);
-void every(3_600_000, "maintenance", async (c) => { await c.query(`select private.daily_maintenance()`); await c.query(`select private.apply_retention()`); await c.query(`delete from worker_heartbeats where last_seen_at < now() - interval '7 days'`); });
+void every(3_600_000, "maintenance", async (c) => { await c.query(`select private.daily_maintenance()`); await c.query(`select private.apply_retention()`);
+  // Present once the billing migration is installed.
+  if ((await c.query(`select to_regprocedure('private.billing_maintenance()') is not null as ok`)).rows[0].ok) await c.query(`select private.billing_maintenance()`);
+  await c.query(`delete from worker_heartbeats where last_seen_at < now() - interval '7 days'`); });

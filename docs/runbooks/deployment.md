@@ -22,7 +22,7 @@ Staging and production each get their own Supabase project, Vercel environment a
 
 Create a blueprint from `render.yaml` and fill in the values it asks for. `DATABASE_URL` is the session pooler address from Supabase, with its CA certificate in `DATABASE_CA`.
 
-After the first deploy, check that the extractor's log says `extractor ready` and the tracker's says `tracker ready`. If Chromium reports a sandbox error, find a host that allows it before setting `CHROMIUM_SANDBOX=false`: the sandbox protects the service from hostile pages.
+After the first deploy, check that the extractor's log says `extractor ready` and the tracker's says `tracker ready`. The extractor tests its browser when it starts and stops with `the browser cannot start` if the host blocks Chromium's sandbox. Docker's default limits do block it, and we haven't yet confirmed how Render behaves. If Render refuses it, run the extractor on a small virtual machine or a host that gives each app its own (such as Fly.io), with Playwright's published seccomp profile. `CHROMIUM_SANDBOX=false` removes a layer of protection against hostile pages, so use it only on a machine that can reach nothing private.
 
 ## 4. Vercel: website
 
