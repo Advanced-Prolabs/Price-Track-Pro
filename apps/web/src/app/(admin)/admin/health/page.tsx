@@ -1,0 +1,28 @@
+import type { Metadata } from "next";
+import { recordBackupCheck } from "@/actions/admin";
+import { Badge, PageHead } from "@/components/ui";
+import { ago, dateTime } from "@/lib/format";
+import { providerHealth } from "@/lib/billing/admin";
+import { Act } from "../_components/form";
+import { Bars, Facts, H2, Out, Panel, Table } from "../_components/parts";
+import { WorkerTable } from "../_components/workers";
+import { requireAdmin } from "../_lib/admin";
+import { bytes, count, seconds } from "../_lib/text";
+import type { Health } from "../_lib/types";
+export const metadata: Metadata = { title: "System health" };
+type State = "ok" | "warn" | "bad" | "off"; const LABEL = { ok: "Working", warn: "Check this", bad: "Problem", off: "Not set up" }, TONE = { ok: "ok", warn: "warn", bad: "bad", off: "plain" } as const;
+export default async function HealthPage() {
+  const a = await requireAdmin("system.read"); if (a.stop) return a.stop; const t = Date.now(), [h, pay] = await Promise.all([a.load<Health>("admin_system_health"), providerHealth()]), took = Date.now() - t;
+  const live = h.workers.filter((w) => w.online), late = h.queue.oldest_ready_at ? (Date.now() - Date.parse(h.queue.oldest_ready_at)) / 60_000 : 0, ch = (c: string) => h.notifications.find((n) => n.channel === c) ?? { sent: 0, failed: 0, late: 0 }, email = live.find((w) => w.stats.email)?.stats.email, sms = live.find((w) => w.stats.sms)?.stats.sms, used = h.database.connections / h.database.max_connections;
+  const msg = (on: string | null | undefined, c: ReturnType<typeof ch>): State => (!live.length ? "bad" : !on ? "off" : c.failed > c.sent ? "bad" : c.failed || c.late ? "warn" : "ok");
+  const items: { name: string; state: State; text: string }[] = [
+    { name: "Website", state: "ok", text: `Version ${process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? "local"}${process.env.VERCEL_ENV ? `, ${process.env.VERCEL_ENV}` : ""}` }, { name: "Database", state: used > 0.85 ? "bad" : took > 3000 || used > 0.7 ? "warn" : "ok", text: `Answered in ${seconds(took)}. ${h.database.connections} of ${h.database.max_connections} connections. Postgres ${h.database.version}` },
+    { name: "Queue", state: h.queue.stuck ? "bad" : late > 15 || h.queue.dead_24h > 20 ? "warn" : "ok", text: `${count(h.queue.ready)} due, ${h.queue.running} running, ${h.queue.stuck} stuck. ${count(h.queue.dead_24h)} gave up in 24 hours` }, { name: "Scheduler", state: !live.length ? "bad" : !h.scheduler.enabled || h.scheduler.overdue ? "warn" : "ok", text: `${h.scheduler.enabled ? "On" : "Switched off in Configuration"}. ${count(h.scheduler.overdue)} pages late. Last queued a check ${h.scheduler.last_queued_at ? ago(h.scheduler.last_queued_at) : "never"}` },
+    { name: "Trackers", state: live.length ? "ok" : "bad", text: live.length ? `${live.length} running` : "None running, so prices aren't checked and messages aren't sent" }, { name: "Email", state: msg(email, ch("email")), text: email ? `Through ${email}. ${count(ch("email").sent)} sent and ${count(ch("email").failed)} failed in 24 hours` : "No email provider reported by a running tracker" }, { name: "SMS", state: msg(sms, ch("sms")), text: sms ? `Through ${sms}. ${count(ch("sms").sent)} sent and ${count(ch("sms").failed)} failed in 24 hours` : "No SMS provider reported by a running tracker" },
+    { name: "Payments", state: !pay.ok ? "off" : h.payments.unprocessed ? "bad" : h.payments.errors_7d ? "warn" : "ok", text: !pay.ok ? pay.message : `Last notice ${h.payments.last_event_at ? ago(h.payments.last_event_at) : "not received yet"}. ${count(h.payments.unprocessed)} waiting, ${count(h.payments.errors_7d)} errors in 7 days` }, { name: "Storage", state: "ok", text: `${bytes(h.database.bytes)} used in the database. No other file storage is used` }];
+  return <div className="space-y-8"><PageHead title="System health" lead={`As of ${dateTime(new Date().toISOString())}`} />
+    <Table label="Services" head={["Service", "State", "Detail"]} empty="">{items.map((i) => <tr key={i.name}><th scope="row" className="px-4 py-3 text-left align-top font-semibold">{i.name}</th><td><Badge tone={TONE[i.state]}>{LABEL[i.state]}</Badge></td><td>{i.text}</td></tr>)}</Table>
+    <section><H2>Trackers</H2><WorkerTable items={h.workers} /></section>
+    <div className="grid gap-6 xl:grid-cols-2"><Panel title="Backups" note={<>This page can&apos;t see whether a backup finished. Check in the <Out href="https://supabase.com/dashboard/project/_/database/backups/scheduled">Supabase dashboard</Out>, then record it here.</>}><Facts items={[["Last checked by a person", h.backup.last_check ? `${dateTime(h.backup.last_check.at)}. ${h.backup.last_check.note}` : "Never"], ["Change log last saved by the database", h.backup.last_archived_at ? dateTime(h.backup.last_archived_at) : "Not reported"]]} />{a.can("system.write") && <div className="mt-4"><Act open="Record a backup check" action={recordBackupCheck} label="Record check" reasonHint="Say what you checked, such as the backup date or a test restore." /></div>}</Panel><Panel title="Largest tables"><Bars unit=" MB" items={(h.database.tables ?? []).map((x) => ({ label: x.name, n: Math.round(x.bytes / 1e4) / 100 }))} /></Panel></div>
+    <section><H2 note="From price checks, messages and payments. Website errors are in Vercel's logs, and tracker logs are in Render.">Latest errors</H2><Table label="Latest errors" head={["When", "Where", "Error"]} empty="No errors on record.">{h.errors.map((e, i) => <tr key={i}><td className="whitespace-nowrap">{dateTime(e.at)}</td><td>{e.source}</td><td className="[overflow-wrap:anywhere]">{e.message}</td></tr>)}</Table></section></div>;
+}

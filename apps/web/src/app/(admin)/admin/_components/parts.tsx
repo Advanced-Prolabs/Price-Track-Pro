@@ -1,0 +1,36 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { Badge, Button, Card } from "@/components/ui";
+import { count, PAGE, words } from "../_lib/text";
+
+export const H2 = ({ children, note }: { children: ReactNode; note?: ReactNode }) => <div className="mb-3"><h2 className="text-lg font-semibold">{children}</h2>{note && <p className="mt-0.5 text-sm text-muted">{note}</p>}</div>;
+/** One row of headline numbers. A number that needs attention links to where it is handled. */
+export function Figures({ items }: { items: { label: string; value: ReactNode; note?: ReactNode; href?: string; warn?: boolean }[] }) {
+  return <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-card sm:grid-cols-[repeat(auto-fit,minmax(170px,1fr))]">{items.map((i) => <div key={i.label} className={`relative p-4 shadow-[1px_1px_0_0_var(--color-line)] ${i.warn ? "bg-warn-tint" : "bg-card"}`}><dt className="text-sm text-muted">{i.href ? <Link href={i.href} className="underline decoration-line underline-offset-4 after:absolute after:inset-0 hover:decoration-brand">{i.label}</Link> : i.label}</dt><dd className="num mt-1 text-2xl font-semibold tracking-tight">{i.value}</dd>{i.note && <dd className="mt-0.5 text-sm text-muted">{i.note}</dd>}</div>)}</dl>;
+}
+/** Scrolls inside itself on a phone, so the page never does. */
+export function Table({ head, children, empty, min = 640, label }: { head: string[]; children: ReactNode[]; empty: string; min?: number; label: string }) {
+  if (!children.length) return <p className="rounded-xl border border-dashed border-line bg-card px-5 py-8 text-center text-muted">{empty}</p>;
+  return <div className="relative overflow-x-auto rounded-xl border border-line bg-card" role="region" aria-label={label} tabIndex={0}><table className="w-full text-left text-[15px]" style={{ minWidth: min }}><thead className="text-sm text-muted"><tr className="border-b border-line">{head.map((h, i) => <th key={i} scope="col" className="px-4 py-2.5 font-medium">{h || <span className="sr-only">Actions</span>}</th>)}</tr></thead><tbody className="[&>tr:last-child]:border-0 [&>tr]:border-b [&>tr]:border-line/70 [&_td]:px-4 [&_td]:py-3 [&_td]:align-top">{children}</tbody></table></div>;
+}
+export function Bars({ items, unit = "" }: { items: { label: string; n: number }[]; unit?: string }) {
+  const max = Math.max(...items.map((i) => i.n), 1);
+  return <ul className="space-y-2.5">{items.map((i) => <li key={i.label} className="grid grid-cols-[minmax(0,9.5rem)_1fr_auto] items-center gap-3 text-[15px]"><span className="[overflow-wrap:anywhere]">{i.label}</span><span aria-hidden className="h-3 rounded-r bg-[#257de0]" style={{ width: `${(i.n / max) * 100}%`, minWidth: i.n ? 3 : 0 }} /><span className="num font-medium">{count(i.n)}{unit}</span></li>)}</ul>;
+}
+export function Filters({ children, label = "Show" }: { children: ReactNode; label?: string }) { return <form className="mb-4 flex flex-wrap items-end gap-3 [&_.field]:w-auto [&_label]:min-w-0">{children}<Button kind="secondary">{label}</Button></form>; }
+export const Pick = ({ name, label, value, options }: { name: string; label: string; value?: string; options: [string, string][] }) => <label className="block"><span className="mb-1.5 block text-sm font-medium">{label}</span><select className="field" name={name} defaultValue={value ?? ""}>{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>;
+export const Find = ({ label, value, hint }: { label: string; value?: string; hint?: string }) => <label className="block grow sm:max-w-sm"><span className="mb-1.5 block text-sm font-medium">{label}</span><input className="field !w-full" type="search" name="q" defaultValue={value} placeholder={hint} /></label>;
+export function Pager({ page, total, params, path }: { page: number; total: number; params: Record<string, string | undefined>; path: string }) {
+  const last = Math.max(1, Math.ceil(total / PAGE)); if (last === 1) return null;
+  const to = (p: number) => `${path}?${new URLSearchParams([...Object.entries(params).filter((e): e is [string, string] => !!e[1] && e[0] !== "page"), ["page", String(p)]])}`; const c = "inline-flex min-h-11 items-center rounded-lg border border-line bg-card px-4 font-semibold hover:bg-brand-tint";
+  return <nav aria-label="Pages" className="mt-4 flex items-center justify-between gap-3">{page > 1 ? <Link className={c} href={to(page - 1)}>Previous</Link> : <span />}<span className="num text-sm text-muted">Page {page} of {last}, {count(total)} in all</span>{page < last ? <Link className={c} href={to(page + 1)}>Next</Link> : <span />}</nav>;
+}
+const TONE: Record<string, "ok" | "warn" | "bad" | "wait" | "plain"> = { active: "ok", paid: "ok", succeeded: "ok", confirmed: "ok", allowed: "ok", delivered: "ok", sent: "ok", published: "ok", resolved: "ok", matched: "ok", notified: "ok", not_eligible: "ok", past_due: "warn", open: "warn", assessing: "warn", unreviewed: "warn", warning: "warn", price_changed_unexpectedly: "warn", unverified: "warn", probable: "warn", review: "warn", partially_refunded: "warn", refunded: "warn", suppressed: "warn", draft: "warn",
+  suspended: "bad", failed: "bad", dead: "bad", extraction_failed: "bad", blocked: "bad", restricted: "bad", disabled: "bad", revoked: "bad", rejected: "bad", critical: "bad", uncollectible: "bad", queued: "wait", running: "wait", pending: "wait", in_progress: "wait", sending: "wait" };
+const NAME: Record<string, string> = { price_changed_unexpectedly: "Held for review", extraction_failed: "Failed", blocked: "Refused by store", product_unavailable: "Unavailable", dead: "Gave up", resolved: "Answered", not_eligible: "Not notifiable", past_due: "Payment overdue" };
+export const Status = ({ v }: { v: string | null | undefined }) => v ? <Badge tone={TONE[v] ?? "plain"}>{NAME[v] ?? words(v)}</Badge> : <span className="text-muted">None</span>;
+export const Facts = ({ items }: { items: [string, ReactNode][] }) => <dl className="grid gap-x-6 gap-y-3 text-[15px] sm:grid-cols-2">{items.map(([k, v]) => <div key={k}><dt className="text-sm text-muted">{k}</dt><dd className="[overflow-wrap:anywhere]">{v ?? <span className="text-muted">Not recorded</span>}</dd></div>)}</dl>;
+export const Panel = ({ title, note, children }: { title: string; note?: ReactNode; children: ReactNode }) => <Card className="min-w-0"><H2 note={note}>{title}</H2>{children}</Card>;
+export const Check = ({ name, label, on, hint }: { name: string; label: string; on?: boolean; hint?: string }) => <label className="flex items-start gap-2.5"><input type="checkbox" name={name} defaultChecked={on} className="mt-1 size-4 accent-brand" /><span>{label}{hint && <span className="block text-sm text-muted">{hint}</span>}</span></label>;
+export const A = ({ href, children }: { href: string; children: ReactNode }) => <Link href={href} className="font-medium text-brand underline underline-offset-2">{children}</Link>;
+export const Out = ({ href, children }: { href: string | null; children: ReactNode }) => href && /^https?:\/\//.test(href) ? <a href={href} target="_blank" rel="noreferrer noopener" className="font-medium text-brand underline underline-offset-2 [overflow-wrap:anywhere]">{children}</a> : <>{children}</>;

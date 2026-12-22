@@ -16,7 +16,7 @@ export const anon = () => createClient(env.API_URL, env.PUBLISHABLE_KEY, { auth:
 
 let n = 0;
 export async function makeUser(opts: { trial?: boolean; plan?: string; confirmed?: boolean; email?: string } = {}): Promise<{ id: string; email: string; client: SupabaseClient }> {
-  const email = opts.email ?? `t${Date.now()}${n++}@example.test`;
+  const email = opts.email ?? `t${Date.now()}x${process.pid}x${n++}@example.test`;
   const legal = (await anon().rpc("current_legal_versions")).data as Record<string, string>;
   const { data, error } = await admin.auth.admin.createUser({ email, password: "correct-horse-9", email_confirm: opts.confirmed ?? true, user_metadata: { terms_version: legal.terms, privacy_version: legal.privacy } });
   if (error) throw error;
@@ -48,4 +48,13 @@ export function totp(secret: string, at = Date.now()) {
   const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((b) => parseInt(b, 2))), t = Buffer.alloc(8); t.writeBigUInt64BE(BigInt(Math.floor(at / 30_000)));
   const h = createHmac("sha1", key).update(t).digest(), o = h[19]! & 15;
   return String((h.readUInt32BE(o) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+}
+
+/** An administrator who has finished two-step sign-in. */
+export async function makeAdmin(role: string) {
+  const u = await makeUser();
+  await db.query(`insert into user_roles (user_id, role_code) values ($1, $2)`, [u.id, role]);
+  const { data, error } = await u.client.auth.mfa.enroll({ factorType: "totp" }); if (error) throw error;
+  const r = await u.client.auth.mfa.challengeAndVerify({ factorId: data.id, code: totp(data.totp.secret) }); if (r.error) throw r.error;
+  return { ...u, secret: data.totp.secret };
 }

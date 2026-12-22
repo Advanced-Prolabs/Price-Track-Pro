@@ -1,0 +1,41 @@
+/** Wording for administrators, and small conversions that are easy to get wrong. */
+const ERRORS: Record<string, string> = {
+  forbidden: "Your role doesn't allow this.", reason_required: "Give a reason. It is kept in the audit log.", own_account: "You can't do this to your own account. Ask another administrator.", administrator_protected: "Only a super administrator can change another administrator's account.",
+  not_found: "That record no longer exists.", no_change: "Nothing to change. Someone may have done it already.", bad_input: "Check the values and try again.", bad_days: "Enter between 1 and 365 days.", bad_date: "Choose valid dates.", trial_exists: "This customer has already had a trial. Extend it instead.",
+  trial_other_account: "Another account already used a trial with this email address. Grant a plan instead.", trial_revoked: "This trial was revoked. Restore it first.", no_trial: "This customer has no trial. Grant one instead.", email_not_verified: "The customer needs to confirm their email address first.",
+  has_paid_plan: "This customer pays for a plan. Changes to it go through billing.", no_grant: "There is no granted plan to end.", answer_required: "Write an answer before marking this as answered.", trial_plan_is_free: "The trial plan has to stay free and visible.", code_taken: "That code is already in use.",
+  not_refundable: "Only a paid invoice can be refunded.", refund_too_large: "That is more than is left to refund.", review_needed: "To mark a store as allowed, add the address of its terms and what you found.", unreviewed_limits: "An unreviewed store can be checked at most every 12 hours, one page at a time.",
+  not_retryable: "This can't be run again.", check_not_possible: "A check is already queued, or this store is switched off or refusing checks.", not_cancellable: "Only a waiting scheduled check can be cancelled.", not_aud: "Only Australian dollar prices can be approved.", setting_locked: "This setting can't be changed here.",
+  no_such_account: "No confirmed account has that email address.", lawyer_required: "Enter the name of the lawyer who approved this version.", bad_version: "Use a version such as 1.0, without “draft”.", version_used: "That version was already published. Use a new number.",
+  incident_incomplete: "Something is missing. A decision needs reasons, a notified breach needs the date the OAIC was told, and a log entry can only be closed after a decision.", incident_closed: "This entry is closed and can't be changed.", rate_limited: "Too many tries for this customer today.",
+};
+export const adminError = (m: string | undefined | null) => ERRORS[m ?? ""] ?? "That didn't work. Try again, and check System health if it keeps happening.";
+
+const TZ = "Australia/Sydney";
+/** Reads a date and time typed as Sydney time. Asks the calendar for the offset, so daylight saving is right. */
+export function sydneyToIso(local: string): string | null {
+  const m = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2}))?/.exec(local); if (!m) return null;
+  const wall = Date.parse(`${m[1]}T${m[2] ?? "00:00"}:00Z`); if (Number.isNaN(wall)) return null;
+  const offset = (t: number) => Date.parse(`${new Date(t).toLocaleString("sv-SE", { timeZone: TZ }).replace(" ", "T")}Z`) - Math.floor(t / 1000) * 1000;
+  let t = wall - offset(wall); t = wall - offset(t);
+  return new Date(t).toISOString();
+}
+export const sydneyLocal = (iso: string | null | undefined) => iso ? new Date(iso).toLocaleString("sv-SE", { timeZone: TZ }).slice(0, 16).replace(" ", "T") : "";
+export const today = (plusDays = 0) => new Date(Date.now() + plusDays * 864e5).toLocaleDateString("en-CA", { timeZone: TZ });
+
+/** Turns typed dollars into cents without floating point surprises. */
+export function cents(v: FormDataEntryValue | null): number | null {
+  const m = /^\$?(\d{1,6})(?:\.(\d{1,2}))?$/.exec(String(v ?? "").trim().replace(/,/g, "")); return m ? Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0")) : null;
+}
+/** A cell that starts with = + - or @ would run as a formula in a spreadsheet. */
+export function csv(rows: Record<string, unknown>[], columns: string[]): string {
+  const cell = (v: unknown) => { let s = v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v); if (/^[=+\-@\t\r]/.test(s) && typeof v !== "number") s = `'${s}`; return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  return [columns.join(","), ...rows.map((r) => columns.map((c) => cell(r[c])).join(","))].join("\r\n") + "\r\n";
+}
+export const words = (s: string | null | undefined) => { const t = (s ?? "").replace(/[_.]/g, " "); return t.charAt(0).toUpperCase() + t.slice(1); };
+export const bytes = (n: number) => n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n > 1e6 ? `${Math.round(n / 1e6)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`;
+export const seconds = (ms: number | null) => ms === null ? "None yet" : ms < 950 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
+export const percent = (part: number, whole: number) => whole ? `${Math.round((part / whole) * 1000) / 10}%` : "None yet";
+export const count = (n: number | null | undefined) => (n ?? 0).toLocaleString("en-AU");
+export const PAGE = 50;
+export const pageOf = (v: string | undefined) => Math.min(Math.max(Math.trunc(Number(v)) || 1, 1), 10_000);

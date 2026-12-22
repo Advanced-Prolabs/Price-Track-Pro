@@ -1,0 +1,18 @@
+import type { Metadata } from "next";
+import { retryDelivery } from "@/actions/admin";
+import { PageHead } from "@/components/ui";
+import { dateTime, RULE_TYPES } from "@/lib/format";
+import { Act } from "../_components/form";
+import { A, Bars, Figures, Filters, H2, Panel, Pick, Status, Table } from "../_components/parts";
+import { requireAdmin, type Search } from "../_lib/admin";
+import { count, percent, words } from "../_lib/text";
+export const metadata: Metadata = { title: "Alerts and notifications" };
+interface N { deliveries: { channel: string; status: string; n: number }[]; alerts: { rule_type: string; n: number }[]; waiting: number; problems: { id: string; user_id: string; channel: string; template: string; status: string; attempts: number; last_error: string | null; created_at: string }[] }
+export default async function Notifications({ searchParams }: { searchParams: Search }) {
+  const a = await requireAdmin("operations.read"); if (a.stop) return a.stop; const d = [1, 7, 30, 90].includes(Number((await searchParams).days)) ? Number((await searchParams).days) : 7, x = await a.load<N>("admin_notifications", { p_days: d }), write = a.can("operations.write");
+  const n = (ch: string, ...st: string[]) => x.deliveries.filter((r) => r.channel === ch && (!st.length || st.includes(r.status))).reduce((t, r) => t + r.n, 0), ORDER = ["pending", "sending", "sent", "delivered", "failed", "suppressed", "unsubscribed"];
+  return <div className="space-y-8"><PageHead title="Alerts and notifications" /><Filters><Pick name="days" label="Period" value={String(d)} options={[["1", "24 hours"], ["7", "7 days"], ["30", "30 days"], ["90", "90 days"]]} /></Filters>
+    <Figures items={[{ label: "Price alerts", value: count(x.alerts.reduce((t, r) => t + r.n, 0)) }, { label: "Emails sent", value: count(n("email", "sent", "delivered")), note: `${percent(n("email", "failed"), n("email", "sent", "delivered", "failed"))} failed` }, { label: "SMS sent", value: count(n("sms", "sent", "delivered")), note: `${count(n("sms", "delivered"))} confirmed delivered` }, { label: "Late messages", value: count(x.waiting), note: "Waiting more than 5 minutes", warn: x.waiting > 0 }]} />
+    <div className="grid gap-6 xl:grid-cols-2"><Panel title="Delivery"><Table label="Delivery by channel" head={["Status", "Email", "SMS"]} empty="Nothing sent in this period." min={320}>{ORDER.filter((s) => n("email", s) + n("sms", s)).map((s) => <tr key={s}><td><Status v={s} /></td><td className="num">{count(n("email", s))}</td><td className="num">{count(n("sms", s))}</td></tr>)}</Table></Panel><Panel title="Alerts by type">{x.alerts.length ? <Bars items={x.alerts.map((r) => ({ label: RULE_TYPES.find((t) => t.value === r.rule_type)?.label ?? words(r.rule_type), n: r.n }))} /> : <p className="text-muted">No alerts in this period.</p>}</Panel></div>
+    <section><H2 note="The newest 100. A failed SMS is never repeated, because the first may have arrived.">Not delivered</H2><Table label="Not delivered" head={["When", "Message", "Status", "Reason", "Customer", ...(write ? [""] : [])]} empty="Every message went out." min={860}>{x.problems.map((p) => <tr key={p.id}><td className="whitespace-nowrap">{dateTime(p.created_at)}</td><td>{p.channel === "sms" ? "SMS" : "Email"}, {words(p.template).toLowerCase()}</td><td><Status v={p.status} /></td><td className="max-w-sm [overflow-wrap:anywhere]">{p.last_error}</td><td>{a.can("customers.read") ? <A href={`/admin/customers/${p.user_id}`}>Open account</A> : <span className="text-muted">Not in your role</span>}</td>{write && <td>{p.status === "failed" && p.channel === "email" && <Act open="Send again" action={retryDelivery} label="Send again" hidden={{ id: p.id }} />}</td>}</tr>)}</Table></section></div>;
+}
