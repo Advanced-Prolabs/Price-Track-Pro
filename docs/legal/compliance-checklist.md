@@ -1,0 +1,105 @@
+# Compliance checklist
+
+Draft for legal review. Checked against the code at commit `635e352` on 22 December 2026. Other parts of the app are still being built, so recheck before launch.
+
+**Status:** **Done** = in the code and confirmed by reading it. **Drafted** = written, awaiting a lawyer. **Missing** = not in the code. **Owner** = a business decision or action.
+
+## Must be finished before launch
+
+| # | Item | Status | Who |
+|---|---|---|---|
+| 1 | A lawyer approves the terms, privacy policy and acceptable use rules | Drafted | Owner |
+| 2 | Business name, ABN, addresses, contacts and governing law filled in | Owner | Owner |
+| 3 | Email alerts and trial reminders can be stopped without signing in | Missing | App |
+| 4 | SMS alerts have an opt-out, and replies such as STOP are acted on | Missing | App |
+| 5 | Every message shows the business's legal name and contact details | Missing | App |
+| 6 | SMS sender name registered, or a normal number used | Owner | Owner |
+| 7 | Terms of each launch store read and recorded; only acceptable stores switched on | Missing. All are "unreviewed" and still checked. | Owner, App |
+| 8 | Supplier data agreements accepted (Supabase, Vercel, Render, Resend, Twilio, Stripe) | Owner | Owner |
+| 9 | Website functions run in Sydney | Missing | Hosting |
+| 10 | Sign-up says 18 or over and gives a short privacy notice | Missing | App |
+| 11 | Subscription facts shown beside the Subscribe button, and online cancellation | Missing. Payment is not open. | Billing |
+| 12 | GST registration decided; prices and invoices match it | Owner | Owner, Billing |
+| 13 | Breach plan names filled in and practised | Drafted | Owner |
+| 14 | Paid database plan with daily backups | Owner | Owner |
+
+Do not open SMS until 4, 5 and 6 are done. Do not open payments until 11 and 12 are done.
+
+## Privacy
+
+| Item | Status | Evidence or gap |
+|---|---|---|
+| Collects only what is needed | Done | Name optional; phone only for SMS; no tracking or analytics code |
+| Privacy policy matches the app | Drafted | `/legal/privacy`. Recheck when billing or admin is added. |
+| Automated decisions described | Drafted | `/legal/privacy`, "Automatic decisions" |
+| Shared prices do not reveal customers | Done | Shared tables have no customer number; database rules and `tests/db/security.test.ts` |
+| Each customer sees only their own records | Done | Row-level security in migration `000400` |
+| Encryption in transit | Done | HTTPS is enforced by header. Certificates come from the hosts. |
+| Encryption at rest | Relies on Supabase | Confirm in its agreement |
+| Staff access limited, with two-step sign-in | Done | `private.has_permission`; `admin_requires_mfa` is on |
+| Staff changes recorded and unchangeable | Partly | The log cannot be edited. Staff screens are still being built. |
+| Download my data | Partly | Omits trial, notification, delivery, preview, match report and payment event records. The page says "everything". |
+| Correct my data | Partly | No self-service email change |
+| Delete my account | Partly | Works. Support and match text stays, although the page says messages are removed. |
+| Retention periods | Partly | Daily clean-up covers technical records. No limit for inactive accounts, alerts, coded email or security events. |
+| Supplier register and overseas assessment | Drafted | [data-register.md](data-register.md) |
+| Privacy request steps | Drafted | [privacy-requests.md](privacy-requests.md) |
+| Breach plan | Drafted | [breach-response.md](breach-response.md) |
+| Incident log | Missing | Suggested to the admin area |
+
+## Terms and consent
+
+| Item | Status | Evidence or gap |
+|---|---|---|
+| Must accept terms at sign-up | Done | `actions/auth.ts`, checked on the server |
+| Version, time and method recorded | Done | `terms_acceptances` |
+| Current version accepted before a trial | Done | `private.has_accepted` |
+| Existing customers asked to accept a new version | Missing | `requires_reacceptance` is stored but not used |
+| Acceptable use rules recorded separately at sign-up | Not needed | The terms include them. Lawyer to confirm. |
+| Proof kept after account deletion | For the lawyer | It is deleted with the account |
+| Acceptable use link in the footer | Missing | Terms link to it |
+
+## Messages
+
+| Item | Status | Evidence or gap |
+|---|---|---|
+| Marketing separate and off by default | Done | `privacy_consents`. No marketing sending exists yet. |
+| Alerts do not depend on marketing consent | Done | Separate settings |
+| Consent date, method, channel and wording recorded | Done | `privacy_consents`. The wording comes from the form, so the server should set it. |
+| Mobile number verified before SMS | Done | 6-digit code |
+| Quiet hours and monthly SMS limit | Done | `apps/worker/src/record.ts` |
+| Preference checked again just before sending | Done | `apps/worker/src/notify.ts` |
+
+## Trial, billing and claims
+
+| Item | Status | Evidence or gap |
+|---|---|---|
+| 30-day trial, dates shown, no card, no automatic charge | Done | `activate_trial`; welcome page |
+| Reminders 7 days and 1 day before | Done | `private.daily_maintenance` |
+| Price after the trial shown first | Done | Welcome and pricing pages |
+| 30 days' notice of price or terms changes | Missing | The draft terms promise it |
+| Refund and failed-payment handling | Missing | Billing |
+| No card surcharge | Drafted | Terms promise it |
+| Observation time and store shown with a price | Done | Emails include the time. SMS does not, though it links to the page. |
+| Uncertain prices not shown as confirmed | Done | `lib/format.ts` and its tests |
+| No unproven accuracy claims | Done | None found on the public pages |
+
+## Store access
+
+| Item | Status | Evidence or gap |
+|---|---|---|
+| Identifies itself | Done | `PriceTrackPro` with a contact page |
+| Follows robots.txt | Done | Checked before each page and redirect, refreshed daily |
+| Stops when refused; no CAPTCHA solving or disguise | Done | `packages/engine/src/access.ts` |
+| Can switch a store off or slow it down | Done in the database | Staff screen being built |
+| Contact address for stores | Missing | `/bot` explains robots.txt but gives no email |
+| Store images not shown | Done | Address stored, image not displayed |
+
+## Dates to watch
+
+| Date | What |
+|---|---|
+| Now to mid-2027 | Regulations on subscription information and reminder timing |
+| 1 July 2027 | Unfair trading and subscription rules start |
+| 10 December 2027 | Children's Online Privacy Code starts |
+| No date yet | Second round of Privacy Act reform |
