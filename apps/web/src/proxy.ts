@@ -1,11 +1,13 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { SUPABASE_KEY, SUPABASE_URL } from "./lib/env";
+import { blockedWhileViewing, VIEW_COOKIE } from "./lib/viewing";
 import { inMaintenance, staysOpen } from "./lib/maintenance";
 
 const PRIVATE = /^\/(dashboard|products|compare|history|alerts|notifications|subscription|settings|support|welcome|accept|admin|mfa)(\/|$)/;
 
 export async function proxy(req: NextRequest) {
+  if (req.cookies.has(VIEW_COOKIE) && blockedWhileViewing(req.method, req.nextUrl.pathname)) return new NextResponse("You are viewing as a customer, so nothing can be changed. Stop viewing first.", { status: 403 });
   const nonce = btoa(crypto.randomUUID());
   const dev = process.env.NODE_ENV === "development";
   const csp = [
