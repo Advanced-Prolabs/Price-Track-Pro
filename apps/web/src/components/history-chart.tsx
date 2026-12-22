@@ -40,7 +40,7 @@ export function HistoryChart({ points, target }: { points: Point[]; target?: num
   return (
     <figure>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <div role="group" aria-label="Time range" className="-mx-1 flex max-w-full gap-0.5 overflow-x-auto px-1 sm:gap-1">{[7, 30, 90, 180, 365].map((n) => <button key={n} type="button" aria-pressed={days === n} onClick={() => setDays(n)} className={`min-h-9 shrink-0 whitespace-nowrap rounded-md px-2 text-sm sm:px-3 font-medium ${days === n ? "bg-brand text-white" : "text-muted hover:bg-brand-tint"}`}>{n === 365 ? "1 year" : `${n} days`}</button>)}</div>
+        <div role="group" data-view-ok aria-label="Time range" className="-mx-1 flex max-w-full gap-0.5 overflow-x-auto px-1 sm:gap-1">{[7, 30, 90, 180, 365].map((n) => <button key={n} type="button" aria-pressed={days === n} onClick={() => setDays(n)} className={`min-h-9 shrink-0 whitespace-nowrap rounded-md px-2 text-sm sm:px-3 font-medium ${days === n ? "bg-brand text-white" : "text-muted hover:bg-brand-tint"}`}>{n === 365 ? "1 year" : `${n} days`}</button>)}</div>
         {shown.length > 1 && <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm">{series.map((s) => <li key={s.id} className="flex items-center gap-1.5"><span aria-hidden className="h-0.5 w-4 rounded" style={{ background: s.colour }} />{s.name}</li>)}</ul>}
       </div>
       <div ref={frame} className="relative">

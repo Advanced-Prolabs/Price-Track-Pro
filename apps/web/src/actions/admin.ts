@@ -1,5 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@supabase/supabase-js";
 import { normaliseBrand } from "@ptp/engine";
@@ -8,6 +9,7 @@ import { adminSession } from "@/app/(admin)/admin/_lib/admin";
 import { adminError, cents, sydneyToIso } from "@/app/(admin)/admin/_lib/text";
 import type { FormState } from "@/components/client";
 import { cancelProviderSubscription, refundInvoice, resyncSubscription, syncCoupon, syncGstSetting, syncPlanPrice, type Result } from "@/lib/billing/admin";
+import { VIEW_COOKIE } from "@/lib/viewing";
 import { APP_URL, SUPABASE_KEY, SUPABASE_URL } from "@/lib/env";
 
 /** Each change is one database function, which checks the permission, makes the change and writes the audit record together. */
@@ -44,6 +46,10 @@ export async function changeAccess(_: FormState, f: FormData): Promise<FormState
   // A date means the end of that day in Sydney.
   const p_value = day && raw ? sydneyToIso(`${raw}T23:59`) : raw; if (day && raw && !p_value) return { message: adminError("bad_date") };
   return run("admin_account_access", { p_user: id(f), p_action, p_value, ...reason(f) }, ACCESS[p_action] ?? "Saved.");
+}
+export async function viewAsUser(_: FormState, f: FormData): Promise<FormState> {
+  const user = id(f), r = await call("admin_view_as", { p_user: user, ...reason(f) }); if (r.message !== undefined) return { message: r.message };
+  (await cookies()).set(VIEW_COOKIE, user, { httpOnly: true, sameSite: "lax", secure: APP_URL.startsWith("https:"), path: "/", maxAge: 3600 }); redirect("/dashboard");
 }
 /** The end of the chosen day in Sydney. */
 const lastDay = (f: FormData) => sydneyToIso(`${s(f, "until")}T23:59`);

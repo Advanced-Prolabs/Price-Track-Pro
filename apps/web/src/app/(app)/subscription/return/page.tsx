@@ -4,7 +4,8 @@ import { syncSubscription } from "@/lib/billing/sync";
 import { requireUser } from "@/lib/session";
 /** Where the payment page sends people back. Reads the result from the provider, so it is right even if the webhook is late. */
 export default async function Return({ searchParams }: { searchParams: Promise<{ session_id?: string }> }) {
-  const { user } = await requireUser(), { session_id } = await searchParams, pay = payments();
+  const { user, viewing } = await requireUser(), { session_id } = await searchParams, pay = payments();
+  if (viewing) redirect("/subscription");
   let done = "waiting";
   if (pay && session_id && /^cs_\w+$/.test(session_id)) try {
     const ref = await pay.finishedCheckout(session_id, user.id);
