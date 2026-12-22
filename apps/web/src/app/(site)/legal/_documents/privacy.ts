@@ -43,7 +43,7 @@ export const privacy: LegalDocument = {
         ["Twilio", "Mobile number and the content of our SMS messages, if you use SMS", "United States and the phone networks that deliver the message"],
         ["Stripe", "Your email address, account number and card details, when online payment opens", "Australia, Ireland, the United States and other countries where Stripe works"],
       ] },
-      "Our own staff can see customer information only if their role needs it. Two-step sign-in is available to them and recommended, and we record the changes they make to accounts.",
+      "Our own staff can see customer information only if their role needs it. Two-step sign-in is available to them and recommended, and we record the changes they make to accounts. The owner of the service can also open a view of your account as you see it, for example to help you or fix a problem. That view lasts up to an hour and cannot change anything. We record who opened it, when and why.",
       "We may also give information to advisers who must keep it private, to a regulator, court or police when the law requires or allows it, or to a business that takes over the service. If the service is taken over, we tell you first.",
     ] },
     { title: "Information handled overseas", body: ["As the table shows, suppliers are likely to handle your information in the United States and Singapore. We take reasonable steps to make sure they protect it in line with the Australian Privacy Principles, including through our agreements with them. In most cases, we remain responsible under Australian law for what they do with it."] },

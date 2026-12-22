@@ -1,6 +1,6 @@
 # Compliance checklist
 
-Draft for legal review. Checked against the code at commit `2175df0` on 22 December 2026. Recheck before launch.
+Draft for legal review. Checked against the code at commit `f99db39` on 22 December 2026. Recheck before launch.
 
 **Status:** **Done** = in the code and confirmed by reading it. **Drafted** = written, awaiting a lawyer. **Missing** = not in the code. **Owner** = a business decision or action.
 
@@ -39,6 +39,7 @@ Do not open SMS until 4, 5 and 6 are done. Do not open payments until 11 and 12 
 | Staff access limited by role | Done | `private.has_permission` |
 | Two-step sign-in for staff | Optional | Each administrator chooses. The owner can require it for all in Configuration (`admin_requires_mfa`). Consider requiring it before staff other than the owner get access |
 | Passwords set by staff | Done | The customer is told by email and, unless staff turn it off, must choose a new one at the next sign-in. Keep that on. |
+| Staff viewing a customer's account | Done, owner only | Read only, for up to an hour, with a reason in the staff log. The privacy policy says so. |
 | Staff changes recorded and unchangeable | Done | Every admin change needs a reason and goes to a log that cannot be edited |
 | Download my data | Done | `export_my_data`. Sign-in records and the coded email are given on request. |
 | Correct my data | Partly | No self-service email change. Staff can change it from the customer's admin page. |

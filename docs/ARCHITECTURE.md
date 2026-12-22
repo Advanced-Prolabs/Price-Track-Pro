@@ -37,6 +37,7 @@ customer ─ website (Vercel) ─ Supabase (accounts, data, rules, job queue)
 ## Security
 
 - Two-step sign-in is enforced by the API itself (`private.check_request`) as well as by pages. Anyone who has turned it on must finish it. Administrators choose whether to use it, unless the owner requires it for all (`admin_requires_mfa`).
+- The owner can view the app as a customer without their password. `admin_view_as` records the start and the reason, and `private.check_request` then answers requests that carry the `x-view-as` header as that customer, in a read-only transaction. It lasts an hour, never works for administrators' accounts, and the website refuses every form and the data export meanwhile.
 - Pages use a per-request script nonce and can't be framed.
 - Changes by administrators are written to a log that can't be edited or deleted.
 - Staff can send a reset link or require a new password or two-step sign-in. The owner can also set a password, when adding a person or later. It is stored only as a hash and never logged, and the person is asked to replace it unless the owner turns that off. A forced new password or two-step set-up is enforced by the pages, not by the API.

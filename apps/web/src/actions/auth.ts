@@ -1,4 +1,5 @@
 "use server";
+import { cookies } from "next/headers";
 import { z } from "zod";
 import type { FormState } from "@/components/client";
 import { APP_URL } from "@/lib/env";
@@ -6,6 +7,7 @@ import { friendly } from "@/lib/format";
 import { safeNext } from "@/lib/next-path";
 import { needsSecondStep } from "@/lib/session";
 import { supabase } from "@/lib/supabase/server";
+import { VIEW_COOKIE } from "@/lib/viewing";
 
 const email = z.email("Enter a valid email address.").max(254).transform((v) => v.trim().toLowerCase());
 const password = z.string().min(10, "Use at least 10 characters for your password.").max(72, "Use 72 characters or fewer.");
@@ -25,6 +27,7 @@ export async function register(_: FormState, f: FormData): Promise<FormState> {
   return { ok: true, message: `Check ${p.data.email} for a link to confirm your address. If you already have an account, sign in instead.` };
 }
 export async function login(_: FormState, f: FormData): Promise<FormState> {
+  (await cookies()).delete(VIEW_COOKIE);
   const db = await supabase();
   const { data, error } = await db.auth.signInWithPassword({ email: String(f.get("email") ?? "").trim().toLowerCase(), password: String(f.get("password") ?? "") });
   if (error?.code === "email_not_confirmed") return { message: "Confirm your email address first. The link is in the message we sent you." };
@@ -40,7 +43,7 @@ export async function verifyMfa(_: FormState, f: FormData): Promise<FormState> {
   const { error } = await db.auth.mfa.challengeAndVerify({ factorId: factor.id, code: String(f.get("code") ?? "").replace(/\s/g, "") });
   return error ? { message: "That code isn't right. Enter the newest code from your app." } : { ok: true, to: safeNext(String(f.get("next") ?? "")) };
 }
-export async function logout() { await (await supabase()).auth.signOut(); const { redirect } = await import("next/navigation"); redirect("/login"); }
+export async function logout() { (await cookies()).delete(VIEW_COOKIE); await (await supabase()).auth.signOut(); const { redirect } = await import("next/navigation"); redirect("/login"); }
 export async function forgot(_: FormState, f: FormData): Promise<FormState> {
   const p = email.safeParse(f.get("email")); if (!p.success) return bad(p.error);
   await (await supabase()).auth.resetPasswordForEmail(p.data, { redirectTo: `${APP_URL}/auth/confirm?next=/reset` });

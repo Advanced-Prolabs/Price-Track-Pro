@@ -15,6 +15,7 @@ type Ctx = Awaited<ReturnType<typeof requireUser>> & { pay: NonNullable<ReturnTy
 /** Turns every refusal into a message, and hides anything unexpected behind a plain one. */
 async function guarded(fn: (c: Ctx) => Promise<string>): Promise<FormState> {
   const user = await requireUser(), pay = payments();
+  if (user.viewing) return { message: "You are viewing as a customer, so nothing can be changed." };
   if (!pay) return { message: billingMessage("billing_closed") };
   let to: string;
   try { to = await fn({ ...user, pay }); }
