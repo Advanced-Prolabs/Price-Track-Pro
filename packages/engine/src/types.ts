@@ -29,7 +29,8 @@ export type SignalSource =
   | "network"
   | "adapter"
   | "dom"
-  | "rendered";
+  | "rendered"
+  | "human";
 
 export type ExtractionMethod = "api" | "static" | "browser" | "human";
 
@@ -147,5 +148,7 @@ export interface ExtractionResult {
   confidence: ConfidenceBreakdown;
   candidates: PriceCandidate[];
   notes: string[];
+  /** How many of the store's saved price locations were looked for and found. */
+  selectors: { tried: number; matched: number };
   durationMs: number;
 }

@@ -1,6 +1,7 @@
 import type { CheerioAPI } from "cheerio";
 import { classifyContext } from "./classify";
 import { findMoney, parsePriceValue } from "./money";
+import type { AdapterConfig } from "./config";
 import type { PriceCandidate, PriceKind } from "./types";
 
 /**
@@ -27,6 +28,8 @@ export interface RetailerAdapter {
   /** Builds the address that opens a chosen variant. */
   variantUrl: ((url: URL, key: string) => string) | null;
   knownIssues: string[];
+  /** Saved, tested knowledge of this store. Added by withConfig. */
+  config?: AdapterConfig;
 }
 
 const shopifyVariant = {
@@ -54,8 +57,10 @@ export function adapterFor(url: string | URL, adapters = ADAPTERS): RetailerAdap
   return adapters.find((a) => a.domains.some((d) => host === d || host.endsWith(`.${d}`))) ?? genericAdapter;
 }
 
-export function runSelectors($: CheerioAPI, adapter: RetailerAdapter): PriceCandidate[] {
+export interface AdapterHits { candidates: PriceCandidate[]; tried: number; matched: number }
+export function runSelectors($: CheerioAPI, adapter: RetailerAdapter, blobs: { label: string; body: unknown }[] = []): AdapterHits {
   const out: PriceCandidate[] = [];
+  const validated = adapter.validatedOn !== null;
   for (const s of adapter.selectors) {
     const el = $(s.css);
     if (el.length !== 1) continue; // Zero or many matches means the layout is not the one we know.
@@ -65,7 +70,17 @@ export function runSelectors($: CheerioAPI, adapter: RetailerAdapter): PriceCand
     if (!cents) continue;
     const ctx = money[0] ? classifyContext(text.slice(0, money[0].index), text.slice(money[0].index + money[0].raw.length)) : "unknown";
     if (s.kind !== "original" && !["unknown", "current", "sale"].includes(ctx)) continue;
-    out.push({ amountCents: cents, currency: money[0]?.currency ?? null, kind: s.kind, source: "adapter", evidence: `${adapter.id}:${s.css}`.slice(0, 120), validated: adapter.validatedOn !== null });
+    out.push({ amountCents: cents, currency: money[0]?.currency ?? null, kind: s.kind, source: "adapter", evidence: `${adapter.id}:${s.css}`.slice(0, 120), validated });
   }
-  return out;
+  const paths = adapter.config?.dataPaths ?? [];
+  for (const d of paths) {
+    const found = new Set(blobs.filter((b) => b.label === d.label).map((b) => cents(at(b.body, d.path), d.unit)).filter((c) => c !== null));
+    if (found.size === 1) out.push({ amountCents: [...found][0]!, currency: null, kind: d.kind, source: "adapter", evidence: `${adapter.id}:${d.label}:${d.path}`.slice(0, 120), validated });
+  }
+  // A was-price is only there during a sale, so its absence says nothing about the page.
+  const needed = [...adapter.selectors, ...paths].filter((x) => x.kind === "current"), got = out.filter((c) => c.kind === "current").length;
+  return { candidates: out, tried: needed.length, matched: got };
 }
+
+const at = (v: unknown, path: string): unknown => path.split(".").reduce<unknown>((o, k) => (typeof o === "object" && o !== null && Object.hasOwn(o, k) ? (o as Record<string, unknown>)[k] : undefined), v);
+const cents = (v: unknown, unit: "dollars" | "cents") => unit === "dollars" ? parsePriceValue(v) : typeof v === "number" && Number.isInteger(v) && v > 0 ? v : null;

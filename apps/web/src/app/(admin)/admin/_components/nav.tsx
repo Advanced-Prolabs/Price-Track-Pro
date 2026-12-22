@@ -2,9 +2,9 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Activity, ArrowLeft, Bell, Brain, ChartNoAxesCombined, CreditCard, Gauge, Layers, ListChecks, Menu, Package, Scale, ScrollText, Search, Settings2, ShieldCheck, Store, Users, X } from "lucide-react";
+import { Activity, AppWindow, ArrowLeft, Bell, Brain, ChartNoAxesCombined, CreditCard, Gauge, Layers, ListChecks, Menu, Package, Scale, ScrollText, Search, Settings2, ShieldCheck, Store, Users, X } from "lucide-react";
 const ITEMS = [["", "Admin overview", Gauge, ""], ["/customers", "Customers", Users, "customers.read support.read"], ["/subscriptions", "Subscriptions", Layers, "billing.read"], ["/billing", "Billing", CreditCard, "billing.read"], ["/products", "Products", Package, "operations.read"], ["/retailers", "Retailers", Store, "operations.read"],
-  ["/extraction", "Extraction intelligence", Brain, "operations.read"], ["/jobs", "Monitoring jobs", ListChecks, "operations.read"], ["/notifications", "Alerts and notifications", Bell, "operations.read"], ["/history", "Historical data", ChartNoAxesCombined, "operations.read"], ["/health", "System health", Activity, "system.read"],
+  ["/extraction", "Extraction intelligence", Brain, "operations.read"], ["/browser", "Browser intelligence", AppWindow, "operations.read"], ["/jobs", "Monitoring jobs", ListChecks, "operations.read"], ["/notifications", "Alerts and notifications", Bell, "operations.read"], ["/history", "Historical data", ChartNoAxesCombined, "operations.read"], ["/health", "System health", Activity, "system.read"],
   ["/logs", "Logs and history", ScrollText, "system.read security.read"], ["/security", "Security and audit", ShieldCheck, "security.read"], ["/configuration", "Configuration", Settings2, "system.read"], ["/legal", "Legal and compliance", Scale, "system.read"]] as const;
 export function AdminNav({ permissions, children }: { permissions: string[]; children: ReactNode }) {
   const path = usePathname(), [open, setOpen] = useState(false); useEffect(() => setOpen(false), [path]);
@@ -22,4 +22,5 @@ export function Tabs({ items }: { items: [string, string][] }) {
   return <nav aria-label="Section" className="mb-6 flex gap-1 overflow-x-auto border-b border-line">{items.map(([h, l]) => <Link key={h} href={h} aria-current={path === h ? "page" : undefined} className={`-mb-px shrink-0 border-b-2 px-3 py-2.5 text-[15px] font-medium ${path === h ? "border-brand text-brand" : "border-transparent text-muted hover:text-ink"}`}>{l}</Link>)}</nav>;
 }
 export const ExtractionTabs = () => <Tabs items={[["/admin/extraction", "Performance"], ["/admin/extraction/errors", "Retrieval errors"], ["/admin/extraction/prices", "Prices to review"], ["/admin/extraction/matches", "Product matches"]]} />;
+export const BrowserTabs = () => <Tabs items={[["/admin/browser", "Overview"], ["/admin/browser/stores", "Stores"], ["/admin/browser/reviews", "Needs a person"], ["/admin/browser/schedule", "Schedule"], ["/admin/browser/readings", "Diagnostics"]]} />;
 export const LogTabs = ({ system, security }: { system: boolean; security: boolean }) => <Tabs items={[...(system ? [["/admin/logs", "App errors"]] : []), ...(security ? [["/admin/logs/sign-ins", "Sign-ins"], ["/admin/logs/changes", "Data changes"]] : []), ...(system ? [["/admin/logs/database", "Database"], ["/admin/logs/releases", "Releases"]] : [])] as [string, string][]} />;

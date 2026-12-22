@@ -1,13 +1,13 @@
 import type pg from "pg";
 import {
-  assessObservation, evaluateRule, nextCheckMinutes, normaliseBrand, matchProducts, modelsOf, emptyIdentity,
-  type Assessment, type Baseline, type Currency, type ExtractionResult, type ListingView, type ProductIdentity, type Rule, type StockStatus,
+  assessObservation, evaluateRule, planNextCheck, DEFAULT_PROFILES, normaliseBrand, matchProducts, modelsOf, emptyIdentity,
+  type Assessment, type Baseline, type Currency, type ExtractionResult, type ListingView, type ProductIdentity, type Profiles, type Rule, type StockStatus,
 } from "@ptp/engine";
 
 export type Tx = pg.PoolClient;
 export interface ListingRow {
   id: string; retailer_id: string; product_id: string | null; url: string; variant_key: string; identity: ProductIdentity; current_cents: number | null; currency: Currency | null;
-  previous_cents: number | null; stock: StockStatus; low_cents: number | null; last_confirmed_at: Date | null; held_cents: number | null; held_count: number; consecutive_failures: number;
+  previous_cents: number | null; price_changed_at: Date | null; restocked_at: Date | null; stock: StockStatus; low_cents: number | null; last_confirmed_at: Date | null; held_cents: number | null; held_count: number; consecutive_failures: number;
 }
 export interface Recorded { observationId: string | null; assessment: Assessment; alerts: number; duplicate: boolean }
 
@@ -41,21 +41,22 @@ export async function linkProduct(tx: Tx, listingId: string, id: ProductIdentity
 }
 
 /** Writes one reading, updates the listing and raises alerts, all in the caller's transaction. */
-export async function recordReading(tx: Tx, o: { listingId: string; jobId: string; result: ExtractionResult; now: Date; retryAfterSeconds?: number | null }): Promise<Recorded> {
+export async function recordReading(tx: Tx, o: { listingId: string; jobId: string; result: ExtractionResult; now: Date; retryAfterSeconds?: number | null; by?: string | null }): Promise<Recorded> {
   const { result: r, now } = o;
   const l = (await tx.query(`select * from product_listings where id = $1 for update`, [o.listingId])).rows[0] as ListingRow;
   const recent = (await tx.query(`select amount_cents from price_observations where listing_id = $1 and status = 'confirmed' and observed_at > $2::timestamptz - interval '120 days' order by observed_at desc limit 20`, [l.id, now])).rows.map((x) => x.amount_cents as number);
   const base: Baseline | null = l.current_cents !== null && l.currency ? { amountCents: l.current_cents, currency: l.currency, observedAt: l.last_confirmed_at ?? now, recentCents: recent, product: l.identity?.name ? identityOf(l.identity) : null } : null;
-  const a = assessObservation(r, base, r.amountCents !== null && l.held_cents === r.amountCents ? l.held_count : 0);
+  // A price a person saw counts as the second look that a large change needs. A slipped decimal point is still held.
+  const a = assessObservation(r, base, r.method === "human" ? 1 : r.amountCents !== null && l.held_cents === r.amountCents ? l.held_count : 0);
 
   let productId = l.product_id;
   if (!productId && ["confirmed", "probable"].includes(a.status)) productId = await linkProduct(tx, l.id, r.product);
 
   const ins = await tx.query(
-    `insert into price_observations (listing_id, retailer_id, product_id, job_id, observed_at, status, amount_cents, currency, original_cents, discount_pct, member_cents, delivery_cents, stock, confidence, method, adapter_id, adapter_version, variant_key, source_url, reason, signals)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21) on conflict (job_id) do nothing returning id`,
+    `insert into price_observations (listing_id, retailer_id, product_id, job_id, observed_at, status, amount_cents, currency, original_cents, discount_pct, member_cents, delivery_cents, stock, confidence, method, adapter_id, adapter_version, variant_key, source_url, reason, signals, reviewed_by, reviewed_at)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22::uuid,case when $22::uuid is not null then $5::timestamptz end) on conflict (job_id) do nothing returning id`,
     [l.id, l.retailer_id, productId, o.jobId, now, a.status, r.amountCents, r.currency, r.originalCents, r.discountPct, r.memberCents, r.deliveryCents, r.stock, r.confidence.score, r.method, r.adapterId, r.adapterVersion, l.variant_key, l.url, r.reason,
-      JSON.stringify({ ...r.confidence, notes: r.notes })]);
+      JSON.stringify({ ...r.confidence, notes: r.notes }), o.by ?? null]);
   const observationId = ins.rows[0]?.id as string | undefined;
   if (!observationId) return { observationId: null, assessment: a, alerts: 0, duplicate: true };
   for (const c of a.checks) await tx.query(`insert into price_validation_results values ($1,$2,$3,$4)`, [observationId, c.name, c.passed, c.detail]);
@@ -67,16 +68,17 @@ export async function recordReading(tx: Tx, o: { listingId: string; jobId: strin
   // Stock is taken only from a page that was actually read.
   const stock: StockStatus = r.stock !== "unknown" && !failed && !held ? r.stock : a.status === "product_unavailable" ? "out_of_stock" : l.stock;
   const failures = failed ? l.consecutive_failures + 1 : 0;
-  const w = (await tx.query(
-    `select coalesce(min(m.interval_minutes), 1440) as requested, count(m.id)::int as watchers, (select min_interval_minutes from retailer_access_policies where retailer_id = $2) as policy,
-       (select count(*)::int from (select close_cents, lag(close_cents) over (order by day) as prev from price_history_aggregates where listing_id = $1 and day > current_date - 30) d where prev is not null and prev <> close_cents) as changes
-     from monitored_listings ml join monitored_products m on m.id = ml.monitored_product_id and m.status = 'active' where ml.listing_id = $1`, [l.id, l.retailer_id])).rows[0];
-  const minutes = nextCheckMinutes({ status: a.status, reason: r.reason, requestedMinutes: Number(w.requested), policyMinutes: w.policy, consecutiveFailures: failures, changes30d: w.changes, watchers: w.watchers, retryAfterSeconds: o.retryAfterSeconds, needsRecheck: a.needsRecheck && l.held_count < 5 });
+  const restocked = stock === "in_stock" && ["out_of_stock", "backorder"].includes(l.stock) ? now : l.restocked_at;
+  const changedAt = priceChanged ? now : l.price_changed_at, from = priceChanged ? l.current_cents : l.previous_cents, price = confirmed ? r.amountCents : l.current_cents;
+  const plan = planNextCheck({
+    status: a.status, reason: r.reason, consecutiveFailures: failures, retryAfterSeconds: o.retryAfterSeconds, needsRecheck: a.needsRecheck && l.held_count < 5,
+    lastChangePct: from && price ? ((price - from) / from) * 100 : null, hoursSinceChange: hours(now, changedAt), hoursSinceRestock: hours(now, restocked), ...(await demand(tx, l, price, now)),
+  });
 
   await tx.query(
     `update product_listings set last_checked_at = $2, last_status = $3, last_reason = $4, consecutive_failures = $5, next_check_at = $2::timestamptz + make_interval(mins => $6), previous_stock = stock, stock = $7,
-       held_cents = $8, held_count = $9, title = coalesce($10, title) where id = $1`,
-    [l.id, now, a.status, r.reason, failures, minutes, stock, held ? r.amountCents : null, held ? (l.held_cents === r.amountCents ? l.held_count + 1 : 1) : 0, confirmed ? r.product.name?.slice(0, 300) : null]);
+       held_cents = $8, held_count = $9, title = coalesce($10, title), check_profile = $11, check_reason = $12, restocked_at = $13 where id = $1`,
+    [l.id, now, a.status, r.reason, failures, plan.minutes, stock, held ? r.amountCents : null, held ? (l.held_cents === r.amountCents ? l.held_count + 1 : 1) : 0, confirmed ? r.product.name?.slice(0, 300) : null, plan.profile, plan.why, restocked]);
   if (confirmed) {
     await tx.query(
       `update product_listings set previous_cents = case when current_cents is distinct from $2 then current_cents else previous_cents end, price_changed_at = case when current_cents is distinct from $2 then $3 else price_changed_at end,
@@ -91,6 +93,22 @@ export async function recordReading(tx: Tx, o: { listingId: string; jobId: strin
   const readable = confirmed || (a.status === "product_unavailable" && l.current_cents !== null);
   const alerts = readable ? await raiseAlerts(tx, l, { observationId, now, priceChanged, stockChanged: stock !== l.stock }) : 0;
   return { observationId, assessment: a, alerts, duplicate: false };
+}
+
+const hours = (now: Date, at: Date | null) => (at ? (now.getTime() - at.getTime()) / 3_600_000 : null);
+/** Who is waiting for this page, how lively its price is, and how busy the service is. One page has one schedule, however many people watch it. */
+async function demand(tx: Tx, l: ListingRow, price: number | null, now: Date) {
+  const w = (await tx.query(
+    `select coalesce(min(m.interval_minutes), 1440) as requested, count(m.id)::int as watchers, min(sp.min_interval_minutes) as plan, (select min_interval_minutes from retailer_access_policies where retailer_id = $2) as policy,
+       (select count(*)::int from (select close_cents, lag(close_cents) over (order by day) as prev from price_history_aggregates where listing_id = $1 and day > current_date - 30) d where prev is not null and prev <> close_cents) as changes,
+       (select coalesce(100 * stddev_pop(close_cents) / nullif(avg(close_cents), 0), 0)::float from price_history_aggregates where listing_id = $1 and day > current_date - 90) as spread,
+       (select min(100.0 * ($3::int - r.threshold_cents) / $3::int)::float from monitored_listings x join monitoring_rules r on r.monitored_product_id = x.monitored_product_id where x.listing_id = $1 and r.type = 'price_below' and r.status = 'active' and r.threshold_cents < $3::int) as near,
+       exists (select 1 from retailer_promotions p where (p.retailer_id is null or p.retailer_id = $2) and $4::timestamptz between p.starts_at and p.ends_at) as promotion,
+       greatest(private.browser_ms_today()::float / 60000 / greatest((private.setting('daily_browser_minutes', '600'))::text::float, 1), (select count(*) from monitoring_jobs where status = 'queued' and run_at <= now())::float / greatest((private.setting('max_concurrent_jobs', '10'))::text::float * 30, 1)) as load,
+       (select jsonb_object_agg(code, minutes) from monitoring_profiles) as profiles
+     from monitored_listings ml join monitored_products m on m.id = ml.monitored_product_id and m.status = 'active' left join lateral private.entitlement(m.user_id) e on true left join subscription_plans sp on sp.id = e.plan_id where ml.listing_id = $1`, [l.id, l.retailer_id, price, now])).rows[0];
+  return { requestedMinutes: Number(w.requested), policyMinutes: w.policy as number, planMinutes: w.plan === null ? undefined : Number(w.plan), changes30d: w.changes as number, watchers: w.watchers as number, volatilityPct: w.spread as number, nearestTargetPct: w.near as number | null,
+    promotion: w.promotion as boolean, load: w.load as number, profiles: { ...DEFAULT_PROFILES, ...w.profiles } as Profiles };
 }
 
 async function raiseAlerts(tx: Tx, before: ListingRow, c: { observationId: string; now: Date; priceChanged: boolean; stockChanged: boolean }): Promise<number> {

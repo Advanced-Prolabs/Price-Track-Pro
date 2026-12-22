@@ -1,0 +1,84 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { matchTemplate, parseConfig } from "@ptp/engine";
+import { ExtractionService, type ExtractRequest } from "../src/service";
+import { startShop, type Shop } from "./shop";
+
+let shop: Shop, service: ExtractionService;
+beforeAll(async () => { shop = await startShop(); service = new ExtractionService({ contactUrl: "https://ptp.example/bot", allowHosts: new Set([shop.host]), sandbox: false, browserSlots: 3 }); await service.start(); });
+afterAll(async () => { await service.stop(); await shop.close(); });
+const open = (path: string, x: Partial<ExtractRequest> = {}) => service.extract({ url: `http://${shop.host}${path}`, preferBrowser: true, ...x });
+const brief = (r: Awaited<ReturnType<typeof open>>) => ({ status: r.result.status, cents: r.result.amountCents, reason: r.result.reason });
+
+describe.concurrent("pages that build themselves", () => {
+  it.each([["/delayed", "a price that arrives late", 24900], ["/promo", "an old price that a promotion replaces", 19900], ["/fetches", "a price replaced by the store's own data", 24900], ["/lazy", "a price loaded on scrolling", 24900], ["/noisy", "a page that never stops talking to trackers", 24900], ["/cookies", "a price behind a cookie banner", 24900], ["/many", "eight amounts on one page", 24900]])("%s: %s", async (path, _, cents) => {
+    const r = await open(path); expect(brief(r), JSON.stringify([r.result.candidates, r.insight?.readiness])).toEqual({ status: "confirmed", cents, reason: null }); expect(r.insight!.readiness!.outcome).toBe("ready");
+  });
+  it("sorts every other amount by what it means", async () => { const { result: r } = await open("/many"); expect(r).toMatchObject({ originalCents: 32900, memberCents: 22900, deliveryCents: 1200 }); expect([...new Set(r.candidates.map((c) => c.kind))]).toEqual(expect.arrayContaining(["current", "original", "member", "instalment", "delivery", "bundle", "saving"])); });
+  it("never confirms a price that keeps changing", async () => { const r = await open("/flicker"); expect(r.insight!.readiness!.outcome).toBe("price_unstable"); expect(r.result.status).not.toBe("confirmed"); });
+  it("declines cookies and never accepts them", async () => { const r = await open("/cookies", { keepSnapshot: true }); const { unpackSnapshot } = await import("../src/snapshot"); expect(unpackSnapshot(r.insight!.snapshot!).html).toContain("<title>declined</title>"); });
+  it("stops at once when a page turns into a human check", async () => { const t = Date.now(), r = await open("/js-check"); expect(brief(r)).toMatchObject({ status: "blocked", reason: "challenge" }); expect(Date.now() - t).toBeLessThan(8000); });
+  it("reads the chosen variant, its price and its stock", async () => { expect((await open("/variants?variant=2", { variantKey: "2" })).result).toMatchObject({ status: "confirmed", amountCents: 29900, stock: "out_of_stock" }); expect((await open("/variants", { variantKey: "9" })).result.reason).toBe("variant_not_found"); });
+  it("keeps the currency the page states, and reads stock", async () => { expect((await open("/usd")).result).toMatchObject({ status: "confirmed", currency: "USD" }); expect((await open("/sold-out")).result).toMatchObject({ amountCents: 24900, stock: "out_of_stock" }); });
+  it("follows a redirect, but not to a page the store keeps private", async () => { expect((await open("/moved")).result).toMatchObject({ status: "confirmed", amountCents: 24900 }); expect(brief(await open("/to-private"))).toMatchObject({ status: "blocked", reason: "robots_disallowed" }); expect(shop.hits.get("/private/x")).toBeUndefined(); });
+  it("recognises pages that are missing or not a product", async () => { expect(brief(await open("/nope"))).toMatchObject({ status: "product_unavailable", reason: "not_found" }); expect((await open("/category")).result.reason).toBe("not_a_product_page"); });
+  it("takes a picture only when the reading failed", async () => { expect((await open("/plain")).insight!.shot).toBeNull(); const s = (await open("/two-prices")).insight!.shot!; expect(Buffer.from(s.data, "base64").subarray(0, 2).toString("hex")).toBe("ffd8"); });
+  it("does not open a browser when the page source is enough", async () => { const r = await open("/plain", { preferBrowser: false }); expect(r.result.method).toBe("static"); expect(r.insight!.browserMs).toBe(0); });
+});
+
+describe("store knowledge", () => {
+  const page = (n: number, x: Partial<ExtractRequest> = {}) => open(`/products/${n}`, { preferBrowser: false, ...x });
+  it("suggests a configuration from one page, and it passes on other products", async () => {
+    const d = await page(1, { mode: "discover" }), p = d.insight!.proposal!; expect(p.config).toMatchObject({ method: "static", productPaths: ["/products/*"], currency: "AUD", selectors: [{ kind: "current", css: "span.lamp-amount" }] }); expect(parseConfig(p.config).problems).toEqual([]);
+    for (const n of [2, 3, 4]) { const t = await page(n, { mode: "test", saved: { config: p.config, revision: 1, approved: false } }); expect(t.insight!.test).toMatchObject({ passed: true, expected: 10_000 + n * 1000 }); expect(t.insight!.browserMs).toBe(0); }
+  });
+  it("fails a configuration that points at the wrong amount or at nothing", async () => {
+    const cfg = (css: string) => ({ config: { selectors: [{ kind: "current", css }] }, revision: 2, approved: false });
+    expect((await page(2, { mode: "test", saved: cfg("p") })).insight!.test).toMatchObject({ passed: false }); expect((await page(2, { mode: "test", saved: cfg("span.gone") })).insight!.test).toMatchObject({ passed: false, reason: "the saved price location was not found" });
+    expect((await page(2, { mode: "test", saved: { config: {}, revision: 2, approved: false }, knownCents: 99 })).insight!.test).toMatchObject({ passed: false });
+  });
+  it("replays a saved page without visiting the store, and notices a new page design", async () => {
+    const before = await page(5, { keepSnapshot: true }), hits = shop.hits.get("/products/5"); const saved = { config: { selectors: [{ kind: "current", css: "span.lamp-amount" }] }, revision: 3, approved: true };
+    expect(service.replay({ snapshot: before.insight!.snapshot!, saved, knownCents: 15000 }).test).toMatchObject({ passed: true }); expect(shop.hits.get("/products/5")).toBe(hits);
+    shop.layout.new = true;
+    try { const after = await page(5, { saved }); expect(after.result).toMatchObject({ amountCents: 15000, selectors: { tried: 1, matched: 0 } }); expect(matchTemplate(after.insight!.structure!, [before.insight!.structure!]).similarity).toBeLessThan(1); } finally { shop.layout.new = false; }
+  });
+  it("uses a person's answer when the page alone can't settle it", async () => {
+    const r = await open("/two-prices", { keepSnapshot: true }); expect(r.result.status).not.toBe("confirmed");
+    const p = service.replay({ snapshot: r.insight!.snapshot!, knownCents: 27900, picked: "p.beta", propose: true }).proposal!; expect(p.config.selectors[0]).toEqual({ kind: "current", css: "p.beta" });
+  });
+});
+
+describe("the visible browser", () => {
+  const at = (path: string) => `http://${shop.host}${path}`;
+  it("shows a page, lets a person point at the price, and refuses to buy", async () => {
+    const v = await service.openSession({ id: "s1", url: at("/links"), minDelaySeconds: 1 }); expect(v).toMatchObject({ ended: null, title: "Drill", result: { status: "confirmed" } }); expect(v.shot!.data.length).toBeGreaterThan(2000);
+    await expect(service.openSession({ id: "s2", url: at("/plain") })).rejects.toThrow("session_busy");
+    // The heading is first, then the price, then a link, a buy button and a link to a page that asks for a human check.
+    const box = async (sel: string) => { const s = (service.sessions as unknown as { s: { page: import("playwright").Page } }).s; const b = (await s.page.locator(sel).first().boundingBox())!; return { x: b.x + 20, y: b.y + b.height / 2 }; };
+    expect((await service.act("s1", { kind: "pick", ...(await box(".price")) })).pick).toMatchObject({ cents: 24900, selector: "div.price" });
+    expect((await service.act("s1", { kind: "click", ...(await box("button")) })).note).toContain("switched off"); 
+    const next = await service.act("s1", { kind: "click", ...(await box("a[href='/plain']")) }); expect(next.url).toBe(at("/plain")); await service.act("s1", { kind: "back" });
+    // The store asks for a human check: the session ends and nobody gets to answer it.
+    const last = await service.act("s1", { kind: "click", ...(await box("a[href='/js-check']")) }); expect(last.ended ?? (await service.act("s1", { kind: "look" })).ended).toBe("store_refused:challenge");
+    await expect(service.act("s1", { kind: "look" })).rejects.toThrow("session_over"); expect(service.stats().busy).toBe(0);
+  });
+  it("will not open a page the store keeps private, and ends when left alone", async () => {
+    await expect(service.openSession({ id: "s3", url: at("/private/x") })).rejects.toThrow("page_not_allowed");
+    await service.openSession({ id: "s4", url: at("/plain") }); await service.sessions.end("idle"); await expect(service.act("s4", { kind: "look" })).rejects.toThrow("session_over"); expect(service.stats()).toMatchObject({ busy: 0, session: null });
+  });
+});
+
+describe("keeping browsers healthy", () => {
+  it("reports a crash, then starts a new browser", async () => {
+    const s = new ExtractionService({ contactUrl: "https://ptp.example/bot", allowHosts: new Set([shop.host]), sandbox: false, browserSlots: 1 }); await s.start();
+    try {
+      const job = s.extract({ url: `http://${shop.host}/delayed`, preferBrowser: true }); await new Promise((r) => setTimeout(r, 1200)); const pool = (s as unknown as { pool: { browser: Promise<import("playwright").Browser> } }).pool; const cdp = await (await pool.browser).newBrowserCDPSession(); cdp.send("Browser.crash").catch(() => {});
+      expect(brief(await job)).toMatchObject({ status: "extraction_failed", reason: "browser_crash" }); expect(brief(await s.extract({ url: `http://${shop.host}/plain`, preferBrowser: true }))).toMatchObject({ status: "confirmed", cents: 24900 });
+      expect(s.stats()).toMatchObject({ crashes: 1, launches: 2, busy: 0, slots: 1 }); expect(s.stats().mb).toBeGreaterThan(50);
+    } finally { await s.stop(); }
+  });
+  it("queues beyond its limit and never exceeds it", async () => {
+    const s = new ExtractionService({ contactUrl: "https://ptp.example/bot", allowHosts: new Set([shop.host]), sandbox: false, browserSlots: 2 }); await s.start(); let most = 0; const t = setInterval(() => { most = Math.max(most, s.stats().busy); }, 50);
+    try { const all = await Promise.all(Array.from({ length: 6 }, (_, i) => s.extract({ url: `http://${shop.host}/products/${i + 1}`, preferBrowser: true }))); expect(all.map((r) => r.result.amountCents)).toEqual([11000, 12000, 13000, 14000, 15000, 16000]); expect(most).toBe(2); } finally { clearInterval(t); await s.stop(); }
+  });
+});

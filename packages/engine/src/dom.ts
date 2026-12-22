@@ -13,6 +13,9 @@ export interface DomData { candidates: PriceCandidate[]; stock: StockStatus; hea
 export function prepareDom($: CheerioAPI): void {
   $("script,style,noscript,template,svg,iframe,nav,footer,header nav,dialog").remove();
   $('[hidden],[style*="display:none"],[style*="display: none"]').remove();
+  joinCents($);
+}
+export function joinCents($: CheerioAPI): void {
   $("sup").each((_, el) => {
     const e = $(el), t = e.text().trim();
     if (/^\d{2}$/.test(t)) e.replaceWith(`.${t}`);
