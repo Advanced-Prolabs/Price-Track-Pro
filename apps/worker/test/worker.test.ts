@@ -101,13 +101,17 @@ describe("previews and matching", () => {
   const preview = async (userId: string, url: string, ex: Extractor) => { const p = await one(`insert into url_previews (user_id, url) values ($1, $2) returning id`, userId, url); const j = (await db.query(`insert into monitoring_jobs (kind, preview_id, status, attempts, max_attempts) values ('preview', $1, 'running', 1, 1) returning *`, [p.id])).rows[0]; await runJob(db, j, ex); return one(`select * from url_previews where id = $1`, p.id); };
   it("links the same model across retailers and keeps variants apart", async () => {
     const u = await makeUser({ plan: "pro" }), tag = Date.now().toString().slice(-6); const id = (name: string) => ({ ...emptyIdentity(), name, brand: "Acme", model: `KX${tag}` });
-    const a = await preview(u.id, `https://www.jbhifi.com.au/products/k${tag}?utm_source=x#top`, say(reading(20000, { product: id(`Acme KX${tag} Kettle Black`) }))); expect(a).toMatchObject({ status: "ready" });
+    const a = await preview(u.id, `https://www.thegoodguys.com.au/k${tag}?utm_source=x#top`, say(reading(20000, { product: id(`Acme KX${tag} Kettle Black`) }))); expect(a).toMatchObject({ status: "ready" });
     const b = await preview(u.id, `https://www.binglee.com.au/products/k${tag}`, say(reading(21000, { product: id(`Acme Kettle KX${tag} (Black)`) }))); const c = await preview(u.id, `https://www.harveynorman.com.au/k${tag}`, say(reading(20000, { product: id(`Acme KX${tag} Kettle White`) })));
     const pid = async (v: { listing_id: string }) => (await one(`select product_id, url from product_listings where id = $1`, v.listing_id)); const [pa, pb, pc] = [await pid(a), await pid(b), await pid(c)];
-    expect(pa.url).toBe(`https://www.jbhifi.com.au/products/k${tag}`); expect(pb.product_id).toBe(pa.product_id); expect(pc.product_id).not.toBe(pa.product_id); expect(b.result.other_retailers).toBe(1);
+    expect(pa.url).toBe(`https://www.thegoodguys.com.au/k${tag}`); expect(pb.product_id).toBe(pa.product_id); expect(pc.product_id).not.toBe(pa.product_id); expect(b.result.other_retailers).toBe(1);
     const m = (await u.client.rpc("confirm_preview", { p_preview: a.id, p_name: "Kettle", p_interval: 1440 })).data as string; expect((await u.client.rpc("confirm_preview", { p_preview: b.id, p_name: "", p_interval: 1440, p_monitored: m })).error).toBeNull();
     expect(await count(`select 1 from monitored_listings where monitored_product_id = $1`, m)).toBe(2);
-    let visits = 0; const again = await preview((await makeUser({ trial: true })).id, `https://www.jbhifi.com.au/products/k${tag}/`, async (q) => { visits++; return say(reading(1))(q); }); expect(again).toMatchObject({ status: "ready", listing_id: a.listing_id }); expect(visits).toBe(0);
+    let visits = 0; const again = await preview((await makeUser({ trial: true })).id, `https://www.thegoodguys.com.au/k${tag}/`, async (q) => { visits++; return say(reading(1))(q); }); expect(again).toMatchObject({ status: "ready", listing_id: a.listing_id }); expect(visits).toBe(0);
+  });
+  it("never visits a store that is held back by its own rules", async () => {
+    let visits = 0; const p = await preview((await makeUser({ trial: true })).id, "https://www.jbhifi.com.au/products/held", async (q) => { visits++; return say(reading(1))(q); });
+    expect(p).toMatchObject({ status: "failed", result: { reason: "policy_restricted", retailer: "JB Hi-Fi" } }); expect(visits).toBe(0);
   });
   it("explains a failure and creates nothing", async () => {
     const u = await makeUser({ trial: true }); const p = await preview(u.id, "https://www.newshop-example.com.au/x", say(reading(null, { status: "blocked", reason: "robots_disallowed" })));
