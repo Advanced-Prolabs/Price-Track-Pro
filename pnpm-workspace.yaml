@@ -6,6 +6,13 @@ onlyBuiltDependencies:
   - sharp
   - supabase
 
-# Pages from the internet go through this parser. Older versions can be made to hang (GHSA-wp8c-jm64-5g84).
+# Pages from the internet go through these parsers. Older versions can be made to hang
+# (parse5: GHSA-wp8c-jm64-5g84; domutils: GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr).
 overrides:
   parse5: ">=8.1.1"
+  domutils: "4.1.2"
+
+# cheerio 1.2 expects a few names that domutils 4 no longer exports. The patch adds them back.
+# Drop it, and the domutils override, once cheerio uses domutils 4 itself.
+patchedDependencies:
+  domutils@4.1.2: patches/domutils@4.1.2.patch
