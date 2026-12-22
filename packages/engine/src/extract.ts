@@ -105,7 +105,9 @@ export function extractFromPage(page: PageSnapshot, opts: ExtractOptions = {}): 
   const c = decidePrice(candidates, currency, opts.weights);
   notes.push(...c.notes);
   const variantStock = variantKey ? variants.find((v) => v.key === variantKey)?.stock : undefined;
-  const stock = [variantStock, ld.stock, micro.stock, meta.stock, dom.stock].find((s) => s && s !== "unknown") ?? "unknown";
+  const stated = [variantStock, ld.stock, micro.stock, meta.stock].find((s) => s && s !== "unknown");
+  // Some stores label a product as sold out in their data while the page still sells it. Then we don't know, and say so.
+  const stock = stated === "out_of_stock" && !variantStock && dom.sells ? "unknown" : stated ?? dom.stock;
   const cents = (kind: PriceCandidate["kind"]) => candidates.filter((x) => x.kind === kind).map((x) => x.amountCents);
   const kept = candidates.filter((x) => x.kind !== "related").slice(0, 40);
   const common: Partial<ExtractionResult> = {

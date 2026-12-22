@@ -7,7 +7,7 @@ import type { PriceCandidate, RenderedPrice, StockStatus } from "./types";
 const attrsOf = (el: Cheerio<AnyNode>) =>
   ["class", "id", "data-testid", "data-test", "data-automation-id", "itemprop"].map((a) => el.attr(a) ?? "").join(" ");
 
-export interface DomData { candidates: PriceCandidate[]; stock: StockStatus; heading: string | null; hasBuyButton: boolean }
+export interface DomData { candidates: PriceCandidate[]; stock: StockStatus; heading: string | null; hasBuyButton: boolean; sells: boolean }
 
 /** Removes parts that are never the product offer and fixes "$1,299<sup>00</sup>". */
 export function prepareDom($: CheerioAPI): void {
@@ -53,13 +53,17 @@ export function readDom($: CheerioAPI): DomData {
   }
   const all = collect(scope, $);
   const text = scope.find("*").addBack().contents().filter((_, n) => n.type === "text").toArray().map((n) => $(n).text()).join(" ").replace(/\s+/g, " ").slice(0, 20_000);
-  const buy = scope.find('button,input[type="submit"],a[role="button"],a.button').filter((_, el) =>
+  const buttons = (box: typeof scope) => box.find('button,input[type="submit"],a[role="button"],a.button').filter((_, el) =>
     /add to (cart|bag|trolley|basket)|buy now|pre-?order/i.test($(el).text() + ($(el).attr("value") ?? "") + ($(el).attr("aria-label") ?? "")));
-  const enabled = buy.filter((_, el) => $(el).attr("disabled") === undefined && $(el).attr("aria-disabled") !== "true");
+  const usable = (b: typeof scope) => b.filter((_, el) => $(el).attr("disabled") === undefined && $(el).attr("aria-disabled") !== "true");
+  const buy = buttons(scope), enabled = usable(buy);
+  // The button can sit outside the part that holds the price. One or two nearby belong to this product; more are a list of others.
+  let near = scope; while (!buttons(near).length && near.parent().length && !near.parent().is("html")) near = near.parent();
+  const sells = usable(buttons(near)).length > 0 && buttons(near).length <= 2;
   let stock: StockStatus = "unknown";
   if (/\b(sold out|out of stock|currently unavailable|no longer available|temporarily unavailable|notify me when)\b/i.test(text) && !enabled.length) stock = "out_of_stock";
   else if (enabled.length) stock = /pre-?order/i.test(enabled.first().text()) ? "preorder" : "in_stock";
-  return { candidates: all, stock, heading, hasBuyButton: buy.length > 0 };
+  return { candidates: all, stock, heading, hasBuyButton: buy.length > 0, sells };
 }
 
 function collect(scope: Cheerio<AnyNode>, $: CheerioAPI): PriceCandidate[] {

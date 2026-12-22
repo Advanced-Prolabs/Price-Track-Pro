@@ -2,12 +2,15 @@
 
 Follows the owner's Master Implementation Directive of 22 December 2026 (project message `cmsg_01SMFDAZhUYJtyMtoGCXnX5BMCzUbyCvzKEF4Ngq19hPTw`), which is the authority if this summary differs.
 
-**Tested** means automated tests cover it with made-up shops, a local database and a local mailbox. Real stores were read once, on 22 December 2026: see below.
+**Tested** means automated tests cover it with made-up shops, a local database and a local mailbox. Real stores were visited on 22 December 2026: see below.
 
 | Area | Status | Notes |
 |---|---|---|
 | Price engine: several signals, confidence, statuses, unusual changes held | Tested | Real pages: The Good Guys 6 of 6 confirmed, JB Hi-Fi 0 of 6 |
-| Store adapters: JB Hi-Fi, The Good Guys, Harvey Norman, Bing Lee, Appliances Online | The Good Guys and JB Hi-Fi tried once, the others never | JB Hi-Fi is switched off, see below |
+| Store adapters: JB Hi-Fi, The Good Guys, Harvey Norman, Bing Lee, Appliances Online | Appliances Online works. The other four are switched off | They refuse our reader, see below |
+| Browser intelligence: learned store rules, tests, approval, rollback, health | Tested | In the admin area under Browser intelligence |
+| Tasks for a person, visible browser, price entry by a person | Tested | |
+| Schedules by demand and activity, sale periods, daily browser limit, cost estimates | Tested | Cost is an estimate from the hosting price you enter |
 | robots.txt, refusals, CAPTCHA detection, honest identity | Tested | |
 | Protection from links to internal systems | Tested | |
 | Products, variants and matching across stores | Tested | |
@@ -28,9 +31,23 @@ Follows the owner's Master Implementation Directive of 22 December 2026 (project
 | Staging and production | Production database installed | The website, tracker and reader need hosting accounts. No staging yet |
 | Error log for the website and trackers | Tested | In the admin area. The website needs `SUPABASE_SECRET_KEY` to save errors. No alert when errors rise |
 | Load tests, accessibility audit | Not started | |
-| OCR, AI help, price entry by a person | Not started | |
+| OCR, AI help | Not started | |
 
 ## Real store pages, 22 December 2026
+
+Second round, with the rebuilt reader (`pnpm measure:store`), one page about every 10 seconds, stopping at the first refusal:
+
+| Store | Result |
+|---|---|
+| Appliances Online | 6 of 6 product pages confirmed. The suggested rules passed on 4 other products |
+| The Good Guys | Refused: a Cloudflare challenge, even for robots.txt. It had allowed the first round |
+| Harvey Norman | Refused: an Imperva challenge |
+| Bing Lee | Refused: a DataDome CAPTCHA |
+| JB Hi-Fi | Not visited. Its rules require signed requests |
+
+The three that refused are set to restricted. Asking them for permission or a product feed is the way to add them. No other store has been tried.
+
+First round:
 
 Twelve product pages, one request about every 7 seconds, with our own user agent and robots.txt obeyed.
 
