@@ -1,17 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { anon, db, makeListing, makeUser, totp, watch } from "./helpers";
+import { anon, db, makeAdmin, makeListing, makeUser, watch } from "./helpers";
 
 type U = Awaited<ReturnType<typeof makeUser>>;
 const why = "Requested by phone";
-/** An administrator who has finished two-step sign-in. */
-async function makeAdmin(role: string): Promise<U> {
-  const u = await makeUser();
-  await db.query(`insert into user_roles (user_id, role_code) values ($1, $2)`, [u.id, role]);
-  const f = (await u.client.auth.mfa.enroll({ factorType: "totp" })).data!;
-  const r = await u.client.auth.mfa.challengeAndVerify({ factorId: f.id, code: totp(f.totp!.secret) }); if (r.error) throw r.error;
-  return u;
-}
 const call = async (c: SupabaseClient, fn: string, args: object = {}) => { const { data, error } = await c.rpc(fn, args); if (error) throw new Error(error.message); return data; };
 const one = async (sql: string, ...v: unknown[]) => (await db.query(sql, v)).rows[0];
 const audited = async (action: string, target: string) => (await db.query(`select * from administrator_audit_logs where action = $1 and target_id = $2 order by id desc`, [action, target])).rows;
@@ -34,7 +26,7 @@ const WRITES: [string, object, string[]][] = [
   ["admin_publish_legal", { p_kind: "terms", p_version: "!", p_lawyer: "A Lawyer", p_reason: why }, ["tech"]], ["admin_save_incident", { p_id: ID, p: {}, p_reason: why }, ["tech"]], ["admin_record_backup_check", { p_note: "" }, ["tech"]],
 ];
 const READS: [string, object, string[]][] = [
-  ["admin_customers", {}, ["support", "billing", "auditor"]], ["admin_customer", { p_user: ID }, ["support", "billing", "auditor"]], ["admin_commercial_summary", {}, ["billing", "auditor"]], ["admin_export_invoices", { p_from: "2026-01-01", p_to: "2026-02-01" }, ["billing", "auditor"]], ["admin_plans", {}, ["support", "billing", "auditor"]],
+  ["admin_customers", {}, ["support", "billing", "auditor"]], ["admin_customer", { p_user: ID }, ["support", "billing", "auditor"]], ["admin_commercial_summary", {}, ["billing", "auditor"]], ["admin_export_invoices", { p_from: "2026-01-01", p_to: "2026-02-01" }, ["billing", "auditor"]], ["admin_plans", {}, ["support", "billing", "auditor"]],  ["admin_trial_settings", {}, ["billing", "auditor"]],
   ["admin_extraction_summary", {}, ["ops", "tech", "auditor"]], ["admin_retailers", {}, ["ops", "tech", "auditor"]], ["admin_history_summary", {}, ["ops", "tech", "auditor"]], ["admin_notifications", {}, ["ops", "tech", "auditor"]], ["admin_system_health", {}, ["ops", "tech", "auditor"]],
   ["admin_team", {}, ["tech", "auditor"]], ["admin_export_audit", { p_from: "2026-01-01", p_to: "2026-02-01" }, ["tech", "auditor"]], ["admin_legal_summary", {}, ["ops", "tech", "auditor"]],
 ];

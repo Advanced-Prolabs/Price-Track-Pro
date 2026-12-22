@@ -49,3 +49,12 @@ export function totp(secret: string, at = Date.now()) {
   const h = createHmac("sha1", key).update(t).digest(), o = h[19]! & 15;
   return String((h.readUInt32BE(o) & 0x7fffffff) % 1_000_000).padStart(6, "0");
 }
+
+/** An administrator who has finished two-step sign-in. */
+export async function makeAdmin(role: string) {
+  const u = await makeUser();
+  await db.query(`insert into user_roles (user_id, role_code) values ($1, $2)`, [u.id, role]);
+  const { data, error } = await u.client.auth.mfa.enroll({ factorType: "totp" }); if (error) throw error;
+  const r = await u.client.auth.mfa.challengeAndVerify({ factorId: data.id, code: totp(data.totp.secret) }); if (r.error) throw r.error;
+  return { ...u, secret: data.totp.secret };
+}

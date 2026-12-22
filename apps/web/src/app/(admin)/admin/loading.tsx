@@ -1,0 +1,1 @@
+export default () => <div role="status" className="animate-pulse space-y-4"><span className="sr-only">Loading</span><div className="h-9 w-64 rounded-lg bg-line/70" /><div className="h-28 rounded-xl bg-line/50" /><div className="h-64 rounded-xl bg-line/50" /></div>;
