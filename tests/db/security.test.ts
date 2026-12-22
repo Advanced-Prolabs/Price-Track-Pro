@@ -1,0 +1,76 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { admin, anon, db, makeListing, makeUser, watch } from "./helpers";
+
+type U = Awaited<ReturnType<typeof makeUser>>;
+let alice: U, bob: U, monitor: string, listing: Awaited<ReturnType<typeof makeListing>>;
+beforeAll(async () => {
+  alice = await makeUser({ plan: "pro" }); bob = await makeUser({ trial: true });
+  listing = await makeListing();
+  monitor = await watch(alice.id, [listing.listingId], listing.productId);
+  await db.query(`insert into monitoring_rules (monitored_product_id, type, threshold_cents) values ($1, 'price_below', 5000)`, [monitor]);
+  await db.query(`insert into support_requests (user_id, category, subject, message) values ($1, 'question', 'Secret', 'private text')`, [alice.id]);
+});
+afterAll(() => db.end());
+
+describe("tenant isolation", () => {
+  it("has row-level security on every public table", async () => {
+    const { rows } = await db.query(`select relname from pg_class c join pg_namespace n on n.oid = relnamespace where nspname = 'public' and relkind in ('r','p') and not relrowsecurity`);
+    expect(rows).toEqual([]);
+  });
+  it.each(["profiles", "monitored_products", "monitored_listings", "monitoring_rules", "support_requests", "terms_acceptances", "notification_preferences", "subscriptions"])("hides another customer's %s", async (t) => {
+    const key = t === "profiles" ? "id" : ["monitored_listings", "monitoring_rules"].includes(t) ? "monitored_product_id" : "user_id";
+    const owner = key === "monitored_product_id" ? monitor : alice.id;
+    expect((await alice.client.from(t).select("*").eq(key, owner)).data?.length).toBeGreaterThan(0);
+    expect((await bob.client.from(t).select("*").eq(key, owner)).data ?? []).toEqual([]);
+    expect((await anon().from(t).select("*")).data ?? []).toEqual([]);
+  });
+  it("blocks changes to another customer's data", async () => {
+    await bob.client.from("monitored_products").update({ name: "hacked" }).eq("id", monitor);
+    await bob.client.from("monitored_products").delete().eq("id", monitor);
+    expect((await db.query(`select name from monitored_products where id = $1`, [monitor])).rows[0].name).toBe("Mine");
+    expect((await bob.client.from("monitoring_rules").insert({ monitored_product_id: monitor, type: "price_below", threshold_cents: 1 })).error).toBeTruthy();
+  });
+  it("does not let a customer insert a price", async () => {
+    for (const t of ["price_observations", "product_listings", "products", "price_history_aggregates"]) expect((await alice.client.from(t).insert({})).error?.code, t).toBe("42501");
+    expect((await alice.client.from("product_listings").update({ current_cents: 1 }).eq("id", listing.listingId)).error?.code).toBe("42501");
+  });
+  it("does not let a customer raise their own access", async () => {
+    expect((await alice.client.from("user_roles").insert({ user_id: alice.id, role_code: "super_admin" })).error).toBeTruthy();
+    expect((await alice.client.from("profiles").update({ status: "active" }).eq("id", alice.id)).error).toBeTruthy();
+    expect((await bob.client.from("subscriptions").insert({ user_id: bob.id })).error).toBeTruthy();
+    expect((await bob.client.from("trial_records").update({ ends_at: "2099-01-01" }).eq("user_id", bob.id)).error).toBeTruthy();
+    expect((await alice.client.from("profiles").update({ phone_verified_at: new Date().toISOString() }).eq("id", alice.id)).error).toBeTruthy();
+  });
+  it("keeps operational tables and message contents closed", async () => {
+    for (const t of ["system_settings", "administrator_audit_logs", "payment_events", "monitoring_jobs", "security_events", "worker_heartbeats", "retailer_access_policies"]) expect((await alice.client.from(t).select("*")).data ?? [], t).toEqual([]);
+    expect((await alice.client.from("notification_deliveries").select("data")).error).toBeTruthy();
+    expect((await alice.client.from("trial_records").select("email_hash")).error).toBeTruthy();
+    expect((await alice.client.from("phone_verifications").select("*")).error).toBeTruthy();
+  });
+  it("exposes no internal function", async () => {
+    const { rows } = await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = pronamespace where nspname in ('public','private') and prosecdef and has_function_privilege('anon', p.oid, 'execute')`);
+    expect(rows.map((r) => r.proname)).toEqual(["current_legal_versions"]);
+  });
+});
+
+describe("administrators", () => {
+  it("need a second factor", async () => {
+    const op = await makeUser();
+    await db.query(`insert into user_roles (user_id, role_code) values ($1, 'super_admin')`, [op.id]);
+    expect((await op.client.from("system_settings").select("*")).data).toEqual([]);
+    const ask = async (aal: string, perm: string) => {
+      const c = await db.connect();
+      try { await c.query("begin"); await c.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: op.id, aal })]); return (await c.query(`select private.has_permission($1) as ok`, [perm])).rows[0].ok; }
+      finally { await c.query("rollback"); c.release(); }
+    };
+    expect(await ask("aal1", "system.read")).toBe(false); expect(await ask("aal2", "system.read")).toBe(true);
+    await db.query(`update user_roles set role_code = 'support' where user_id = $1`, [op.id]);
+    expect(await ask("aal2", "billing.write")).toBe(false);
+  });
+  it("cannot rewrite the audit log", async () => {
+    await db.query(`insert into administrator_audit_logs (action, target_type) values ('test', 'test')`);
+    await expect(db.query(`update administrator_audit_logs set action = 'x'`)).rejects.toThrow(/cannot be changed/);
+    await expect(db.query(`delete from administrator_audit_logs`)).rejects.toThrow(/cannot be changed/);
+    expect((await admin.from("administrator_audit_logs").delete().gt("id", 0)).error).toBeTruthy();
+  });
+});
