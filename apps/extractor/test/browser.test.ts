@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { matchTemplate, parseConfig } from "@ptp/engine";
 import { ExtractionService, type ExtractRequest } from "../src/service";
+import { takeShot } from "../src/browser";
 import { startShop, type Shop } from "./shop";
 
 let shop: Shop, service: ExtractionService;
@@ -49,6 +50,10 @@ describe("store knowledge", () => {
 });
 
 describe("the visible browser", () => {
+  it("asks again when the browser refuses a picture, but not for ever", async () => {
+    const page = (failures: number) => { let n = 0; return { tries: () => n, isClosed: () => false, viewportSize: () => null, screenshot: async () => { if (n++ < failures) throw new Error("Unable to capture screenshot"); return Buffer.from("picture"); } }; };
+    const once = page(1), never = page(9); expect(await takeShot(once as never)).toMatchObject({ data: Buffer.from("picture").toString("base64") }); expect(await takeShot(never as never)).toBeNull(); expect(never.tries()).toBe(3);
+  });
   const at = (path: string) => `http://${shop.host}${path}`;
   it("shows a page, lets a person point at the price, and refuses to buy", async () => {
     const v = await service.openSession({ id: "s1", url: at("/links"), minDelaySeconds: 1 }); expect(v).toMatchObject({ ended: null, title: "Drill", result: { status: "confirmed" } }); expect(v.shot!.data.length).toBeGreaterThan(2000);
