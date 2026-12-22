@@ -3,7 +3,7 @@ import { cancelPlan, keepPlan, updateCard } from "@/actions/billing";
 import { ActionForm, Submit } from "@/components/client";
 import { PlanGrid } from "@/components/plans";
 import { Button, ButtonLink, Card, Notice, PageHead } from "@/components/ui";
-import { PAID_FIELDS, billingDb, payments, type PaidPlan } from "@/lib/billing";
+import { PAID_FIELDS, billingDb, payments, salesOpen, type PaidPlan } from "@/lib/billing";
 import { syncSubscription } from "@/lib/billing/sync";
 import { date, money } from "@/lib/format";
 import { requireUser } from "@/lib/session";
@@ -17,7 +17,7 @@ const DONE: Record<string, ["ok" | "warn", string]> = {
 const INVOICE: Record<string, string> = { open: "not paid yet", paid: "paid", void: "cancelled", uncollectible: "not paid", refunded: "refunded", partially_refunded: "partly refunded", draft: "being prepared" };
 
 export default async function Subscription({ searchParams }: { searchParams: Promise<{ done?: string }> }) {
-  const { db, user, entitlement: e } = await requireUser(), pay = payments(), { done } = await searchParams;
+  const { db, user, entitlement: e } = await requireUser(), pay = payments(), open = await salesOpen(), { done } = await searchParams;
   const load = () => db.from("subscriptions").select(PAID_FIELDS).eq("user_id", user.id).eq("source", "provider").in("status", ["active", "past_due"]).maybeSingle<PaidPlan>();
   let { data: paid } = await load();
   // A renewal we have not heard about yet. Ask rather than show an old date.
@@ -38,8 +38,8 @@ export default async function Subscription({ searchParams }: { searchParams: Pro
         {(paid.cancel_at_period_end || paid.scheduled) && <ActionForm action={keepPlan}><Submit kind="secondary">Keep {paid.plan.name}</Submit></ActionForm>}
         {!paid.cancel_at_period_end && <ActionForm action={cancelPlan} confirm={`Cancel your ${paid.plan.name} plan? You won't be charged again, and it keeps working until ${date(paid.current_period_end)}.`}><Submit kind="danger">Cancel plan</Submit></ActionForm>}</div>}</div></Card>}
     {!trial && !e && !paid && !invoices?.length && <Card className="mb-6 flex flex-wrap items-center justify-between gap-4"><p>You haven&apos;t used your 30-day free trial.</p><ButtonLink href="/welcome">Start free trial</ButtonLink></Card>}
-    {!pay && <div className="mb-4"><Notice tone="warn">Online payment isn&apos;t open yet. You can&apos;t be charged.</Notice></div>}
-    <PlanGrid plans={plans ?? []} current={current} action={(p) => p.code === paid?.plan.code || (p.code === current && !paid && !pay) ? <Button disabled className="w-full">Your plan</Button> : !pay ? <Button disabled className="w-full">Not open yet</Button>
+    {!pay || (!paid && !open) ? <div className="mb-4"><Notice tone="warn">Online payment isn&apos;t open yet. You can&apos;t be charged.</Notice></div> : null}
+    <PlanGrid plans={plans ?? []} current={current} action={(p) => p.code === paid?.plan.code || (p.code === current && !paid && !open) ? <Button disabled className="w-full">Your plan</Button> : !pay || (!paid && !open) ? <Button disabled className="w-full">Not open yet</Button>
       : p.code === paid?.scheduled?.code ? <Button disabled className="w-full">Starts {date(paid.scheduled_at)}</Button> : paid?.cancel_at_period_end || paid?.status === "past_due" ? <Button disabled className="w-full">{paid.status === "past_due" ? "Pay first to change" : "Keep your plan first"}</Button>
       : <ButtonLink href={`/subscription/confirm?plan=${p.code}`} kind={paid ? "secondary" : "primary"} className="w-full" aria-label={`Choose ${p.name}`}>Choose {p.name}</ButtonLink>} />
     {!!invoices?.length && <Card className="mt-6"><h2 className="mb-2 text-lg font-semibold">Invoices</h2><ul className="divide-y divide-line/70">{invoices.map((i) => <li key={i.id} className="num flex flex-wrap justify-between gap-x-4 py-2.5"><span>{date(i.issued_at)} {i.number}</span><span>{money(i.total_cents)}{i.gst_cents > 0 && ` (GST ${money(i.gst_cents)})`}, {INVOICE[i.status] ?? i.status}{i.refunded_cents > 0 && ` ${money(i.refunded_cents)}`}{i.hosted_url && <a href={i.hosted_url} className="ml-3 text-brand underline">View<span className="sr-only"> invoice {i.number}</span></a>}</span></li>)}</ul></Card>}</>;

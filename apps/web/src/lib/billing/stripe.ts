@@ -15,7 +15,7 @@ const OPEN = new Set(["active", "trialing", "past_due", "unpaid", "paused"]);
 export class StripeProvider implements PaymentProvider {
   readonly name = "stripe";
   private taxRate?: string;
-  constructor(private readonly stripe: Stripe, private readonly webhookSecret: string, private readonly gstRegistered: boolean) {}
+  constructor(private readonly stripe: Stripe, private readonly webhookSecret: string, readonly live: boolean) {}
 
   async health() { return { live: (await this.stripe.balance.retrieve()).livemode }; }
 
@@ -31,8 +31,8 @@ export class StripeProvider implements PaymentProvider {
   }
 
   /** Australian GST, 10%, already inside the price. None while the business is not registered. */
-  private async gst(): Promise<string[]> {
-    if (!this.gstRegistered) return [];
+  private async gst(registered: boolean): Promise<string[]> {
+    if (!registered) return [];
     if (this.taxRate) return [this.taxRate];
     let rate: string | undefined;
     for await (const r of this.stripe.taxRates.list({ active: true, inclusive: true, limit: 100 })) if (r.metadata?.ptp === "gst") { rate = r.id; break; }
@@ -54,15 +54,26 @@ export class StripeProvider implements PaymentProvider {
     return ref;
   }
 
+  /** Stripe titles every document "Invoice". The ATO needs the words "Tax invoice" once GST is charged. */
+  private async labelInvoices(customer: string, gst: boolean) { await this.stripe.customers.update(customer, { invoice_settings: { custom_fields: gst ? [{ name: "Document", value: "Tax invoice" }] : "" } }); }
+  async setGst(ref: string, gst: boolean) {
+    const s = await this.stripe.subscriptions.retrieve(ref, { expand: ["schedule"] }), rates = await this.gst(gst), tax = rates.length ? rates : ("" as const);
+    if (s.status === "canceled" || s.status === "incomplete_expired") return;
+    await this.labelInvoices(id(s.customer), gst);
+    const sched = typeof s.schedule === "object" ? s.schedule : null;
+    // A waiting plan change carries its own tax setting and would otherwise bring the old one back.
+    if (sched) await this.stripe.subscriptionSchedules.update(sched.id, { proration_behavior: "none", phases: sched.phases.map((p) => ({ items: p.items.map((i) => ({ price: id(i.price), quantity: i.quantity ?? 1 })), start_date: p.start_date, end_date: p.end_date, proration_behavior: "none" as const, default_tax_rates: tax, discounts: p.discounts.map((d) => (d.discount ? { discount: id(d.discount) } : { coupon: id(d.coupon!) })) })) });
+    else await this.stripe.subscriptions.update(ref, { default_tax_rates: tax, proration_behavior: "none" });
+  }
+
   async startCheckout(o: Parameters<PaymentProvider["startCheckout"]>[0]) {
     // The key gives one customer record for one person, even if they press the button twice.
     const customer = o.customerId ?? (await this.stripe.customers.create({ email: o.email, metadata: { user_id: o.userId } }, { idempotencyKey: `customer-${hash(o.userId, o.email)}` })).id;
     // Ask Stripe, not our copy: a payment made moments ago in another tab may not have reached us yet.
     for await (const s of this.stripe.subscriptions.list({ customer, status: "all", limit: 100 })) if (OPEN.has(s.status)) throw new BillingError("already_subscribed");
     for await (const s of this.stripe.checkout.sessions.list({ customer, status: "open", limit: 100 })) await this.stripe.checkout.sessions.expire(s.id).catch(() => { throw new BillingError("already_subscribed"); });
-    const [price, tax, coupon] = await Promise.all([this.ensurePrice(o.plan), this.gst(), o.coupon ? this.ensureCoupon(o.coupon, o.plan.currency) : null]);
-    // Stripe titles every document "Invoice". The ATO needs the words "Tax invoice" once GST is charged.
-    await this.stripe.customers.update(customer, { invoice_settings: { custom_fields: this.gstRegistered ? [{ name: "Document", value: "Tax invoice" }] : "" } });
+    const [price, tax, coupon] = await Promise.all([this.ensurePrice(o.plan), this.gst(o.gst), o.coupon ? this.ensureCoupon(o.coupon, o.plan.currency) : null]);
+    await this.labelInvoices(customer, o.gst);
     const metadata = { user_id: o.userId, agreement_id: o.agreementId, ...(o.coupon ? { coupon_id: o.coupon.id } : {}) };
     const s = await this.stripe.checkout.sessions.create({
       mode: "subscription", customer, client_reference_id: o.userId, line_items: [{ price, quantity: 1 }], allowed_payment_method_types: ["card"], subscription_data: { metadata, ...(tax.length ? { default_tax_rates: tax } : {}) },
@@ -183,5 +194,5 @@ export function stripeFromEnv(e: Record<string, string | undefined>): StripeProv
   if (!e.STRIPE_SECRET_KEY || !e.STRIPE_WEBHOOK_SECRET) return null;
   const base = e.STRIPE_API_BASE ? new URL(e.STRIPE_API_BASE) : null;
   if (base && base.hostname !== "127.0.0.1") throw new Error("STRIPE_API_BASE may only point at 127.0.0.1");
-  return new StripeProvider(new Stripe(e.STRIPE_SECRET_KEY, { maxNetworkRetries: 2, timeout: 20_000, telemetry: false, ...(base ? { host: base.hostname, port: base.port, protocol: "http" as const } : {}) }), e.STRIPE_WEBHOOK_SECRET, e.GST_REGISTERED === "true");
+  return new StripeProvider(new Stripe(e.STRIPE_SECRET_KEY, { maxNetworkRetries: 2, timeout: 20_000, telemetry: false, ...(base ? { host: base.hostname, port: base.port, protocol: "http" as const } : {}) }), e.STRIPE_WEBHOOK_SECRET, /^(sk|rk)_live_/.test(e.STRIPE_SECRET_KEY));
 }
