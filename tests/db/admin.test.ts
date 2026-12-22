@@ -231,6 +231,10 @@ describe("system", () => {
     expect((await anon().from("business_profile").select("*")).data ?? []).toEqual([]); expect((await tech.client.from("business_profile").select("*")).data ?? []).toEqual([]);
     for (const [abn, ok] of [["51824753556", true], ["51824753557", false], ["00000000000", false], ["5182475355", false], ["", false]] as const) expect((await one(`select private.valid_abn($1) as ok`, abn)).ok, abn).toBe(ok);
   });
+  it("saves business details through the API staff use", async () => {
+    try { await call(tech.client, "admin_save_business", { p: { ...START, legal_name: "Test Trading" }, p_reason: why }); expect((await anon().rpc("business_details")).data.legal_name).toBe("Test Trading"); }
+    finally { await call(tech.client, "admin_save_business", { p: START, p_reason: why }); }
+  });
   it("replaces business details one by one, checks the ABN, and records each change", async () => {
     // Undone at the end, because the browser tests expect the starting values.
     const c = await db.connect(), save = (o: object) => c.query(`select admin_save_business($1, 'Real details')`, [JSON.stringify({ ...START, ...o })]), details = async () => (await c.query(`select business_details() as d`)).rows[0].d;

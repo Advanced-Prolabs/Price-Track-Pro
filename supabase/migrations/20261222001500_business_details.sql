@@ -42,7 +42,7 @@ begin
   if n.abn <> o.abn and not private.valid_abn(n.abn) then raise exception 'bad_abn'; end if;
   fake := private.business_placeholders(n);
   if n.gst_registered and cardinality(fake) > 0 then raise exception 'gst_needs_details'; end if;
-  update public.business_profile set legal_name = n.legal_name, abn = n.abn, address = n.address, state = n.state, contact_email = n.contact_email, gst_registered = n.gst_registered, updated_by = auth.uid(), updated_at = now();
+  update public.business_profile set legal_name = n.legal_name, abn = n.abn, address = n.address, state = n.state, contact_email = n.contact_email, gst_registered = n.gst_registered, updated_by = auth.uid(), updated_at = now() where id; -- The API refuses an update without a condition.
   -- Messages to customers read these. Made-up details never go into a message.
   update public.system_settings set value = to_jsonb(case when 'legal_name' = any (fake) then '' else n.legal_name end), updated_by = auth.uid(), updated_at = now() where key = 'business_name';
   update public.system_settings set value = to_jsonb(case when 'contact_email' = any (fake) then '' else n.contact_email end), updated_by = auth.uid(), updated_at = now() where key = 'business_contact';
