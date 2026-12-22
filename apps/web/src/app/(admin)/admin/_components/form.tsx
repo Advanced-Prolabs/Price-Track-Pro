@@ -23,7 +23,7 @@ export function AdminForm({ action, label, kind = "primary", children, hidden = 
 }
 /** A change that stays folded away until it is wanted. */
 export function Act({ open: label, title, tone, ...p }: Props & { open: string; title?: string; tone?: "danger" }) {
-  return <details className="group rounded-lg border border-line bg-card open:w-full">
+  return <details className="group w-fit rounded-lg border border-line bg-card open:w-full">
     <summary className={`flex min-h-11 cursor-pointer list-none items-center rounded-lg px-4 text-[15px] font-semibold hover:bg-brand-tint group-open:border-b group-open:border-line group-open:rounded-b-none [&::-webkit-details-marker]:hidden ${tone === "danger" ? "text-up" : ""}`}>{label}</summary>
     <div className="max-w-xl p-4">{title && <p className="mb-4 text-muted">{title}</p>}<AdminForm kind={tone === "danger" ? "danger" : "primary"} {...p} /></div>
   </details>;

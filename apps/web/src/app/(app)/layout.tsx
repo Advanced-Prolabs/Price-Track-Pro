@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { logout } from "@/actions/auth";
 import { Logo } from "@/components/logo";
 import { Nav } from "@/components/nav";
@@ -7,7 +8,8 @@ import { date } from "@/lib/format";
 import { requireUser } from "@/lib/session";
 export default async function App({ children }: { children: React.ReactNode }) {
   const { db, user, profile, entitlement: e } = await requireUser();
-  const [{ count }, { count: roles }] = await Promise.all([db.from("notification_events").select("id", { count: "exact", head: true }).eq("user_id", user.id).is("read_at", null), db.from("user_roles").select("role_code", { count: "exact", head: true }).eq("user_id", user.id)]);
+  const [{ data: legal }, { count }, { count: roles }] = await Promise.all([db.rpc("legal_to_accept"), db.from("notification_events").select("id", { count: "exact", head: true }).eq("user_id", user.id).is("read_at", null), db.from("user_roles").select("role_code", { count: "exact", head: true }).eq("user_id", user.id)]);
+  if ((legal as string[] | null)?.length) redirect("/accept");
   const left = e ? Math.ceil((new Date(e.ends_at).getTime() - Date.now()) / 864e5) : 0;
   return <div className="mx-auto max-w-[1360px] lg:grid lg:grid-cols-[232px_1fr]">
     <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-10 focus:bg-card focus:p-3">Skip to content</a>

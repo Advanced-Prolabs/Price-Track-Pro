@@ -4,6 +4,10 @@ import { db, link, mail, makeDue, PASSWORD, setPrice, signIn } from "./support";
 const email = `buyer${Date.now()}@example.test`;
 test.beforeAll(async () => {
   await setPrice("fixture-tools.com.au", 24900); await setPrice("fixture-hardware.com.au", 26900);
+  // Clears what an earlier run left in the local database.
+  const old = `(select id from product_listings where url like 'https://fixture-%')`;
+  await db.query(`delete from monitored_products where id in (select monitored_product_id from monitored_listings where listing_id in ${old})`);
+  for (const t of ["alerts", "price_history_aggregates", "price_observations"]) await db.query(`delete from ${t} where listing_id in ${old}`);
   await db.query(`delete from product_listings where url like 'https://fixture-%'`);
 });
 
@@ -35,6 +39,11 @@ test("a shopper signs up, tracks a product at two stores and is told when it get
   await setPrice("fixture-tools.com.au", 22900); await makeDue(email);
   const alert = await mail(email, /Hammer drill/);
   expect(alert.Text).toContain("$229"); expect(alert.Text).toMatch(/fixture-tools/);
+  // The way out works signed out, and only after a press.
+  const out = /https?:\/\/\S+\/unsubscribe\S+/.exec(alert.Text)![0], visitor = await (await page.context().browser()!.newContext()).newPage(); await visitor.goto(out);
+  const wants = async () => (await db.query(`select email_alerts from notification_preferences p join auth.users u on u.id = p.user_id where u.email = $1`, [email])).rows[0].email_alerts; expect(await wants()).toBe(true);
+  await visitor.getByRole("button", { name: "Stop price alert emails" }).click(); await expect(visitor.getByRole("status")).toContainText("Done"); expect(await wants()).toBe(false);
+
   await page.goto("/dashboard");
   await expect(page.getByText("$249 to $229")).toBeVisible(); await expect(page.getByRole("link", { name: /Notifications 1 unread/ })).toBeVisible();
 

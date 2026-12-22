@@ -1,11 +1,17 @@
+import { chromium } from "playwright";
 import { createServer } from "./server";
 import { ExtractionService } from "./service";
 
 for (const k of ["DATABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SECRET_KEY", "STRIPE_SECRET_KEY"]) if (process.env[k]) throw new Error(`${k} must not be set on the extractor: it opens untrusted pages.`);
+const sandbox = process.env.CHROMIUM_SANDBOX !== "false";
+try { await (await chromium.launch({ chromiumSandbox: sandbox })).close(); } catch (e) {
+  console.error(JSON.stringify({ level: "error", msg: "the browser cannot start", sandbox, hint: "If the sandbox is refused, this host blocks user namespaces. Use a host that allows them. See docs/runbooks/deployment.md", error: (e as Error).message.slice(0, 300) }));
+  process.exit(1);
+}
 const token = process.env.EXTRACTOR_TOKEN ?? "";
 const service = new ExtractionService({
   contactUrl: process.env.BOT_INFO_URL ?? "https://example.com/bot", browserSlots: Number(process.env.BROWSER_SLOTS ?? 2),
-  sandbox: process.env.CHROMIUM_SANDBOX !== "false", upstream: process.env.EGRESS_UPSTREAM_PROXY ? new URL(process.env.EGRESS_UPSTREAM_PROXY) : null,
+  sandbox, upstream: process.env.EGRESS_UPSTREAM_PROXY ? new URL(process.env.EGRESS_UPSTREAM_PROXY) : null,
 });
 await service.start();
 const server = createServer(service, token);

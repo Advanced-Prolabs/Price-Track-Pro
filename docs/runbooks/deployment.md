@@ -1,0 +1,51 @@
+# Deployment
+
+Staging and production each get their own Supabase project, Vercel environment and Render services. Never point staging at the production database.
+
+## 1. Supabase
+
+1. `pnpm supabase link --project-ref <ref>`, then `pnpm supabase db push`.
+2. Authentication settings:
+   - Site URL: the website address. Redirect URLs: `<website>/auth/confirm**`.
+   - Confirm email on. Minimum password length 10. Leaked password check on (Pro plan).
+   - Two-step sign-in with an authenticator app on. Phone sign-in off.
+   - Custom SMTP. The built-in sender is only for testing.
+3. Use the Pro plan for launch. The free plan pauses after a week without use and has no automatic backups.
+
+## 2. Email and SMS
+
+- Verify the sending domain with the email provider (SPF, DKIM, DMARC).
+- Twilio: point the number's incoming message webhook and status callback to `<website>/api/webhooks/twilio`.
+- Set `business_name` and `business_contact` in system settings. Every message shows them.
+
+## 3. Render: extractor and tracker
+
+Create a blueprint from `render.yaml` and fill in the values it asks for. `DATABASE_URL` is the session pooler address from Supabase, with its CA certificate in `DATABASE_CA`.
+
+After the first deploy, check that the extractor's log says `extractor ready` and the tracker's says `tracker ready`. The extractor tests its browser when it starts and stops with `the browser cannot start` if the host blocks Chromium's sandbox. Docker's default limits do block it, and we haven't yet confirmed how Render behaves. If Render refuses it, run the extractor on a small virtual machine or a host that gives each app its own (such as Fly.io), with Playwright's published seccomp profile. `CHROMIUM_SANDBOX=false` removes a layer of protection against hostile pages, so use it only on a machine that can reach nothing private.
+
+## 4. Vercel: website
+
+Root directory `apps/web`. Set the website block from `.env.example`. `SUPABASE_SECRET_KEY` is server-only, so never give it a `NEXT_PUBLIC_` name. The Hobby plan doesn't allow commercial use, so use Pro.
+
+## 5. First owner
+
+Register on the website, confirm the address, then run once:
+
+```bash
+OWNER_EMAIL=you@example.com DATABASE_URL=... pnpm admin:bootstrap
+```
+
+Turn on two-step sign-in in Account settings, then open `/admin`.
+
+## 6. Before opening to the public
+
+- [ ] A lawyer has approved the terms and privacy policy, and new versions are published
+- [ ] Each store's terms have been reviewed, or `reviewed_stores_only` is on
+- [ ] Each listed store has been checked against its live site
+- [ ] A test purchase, refund and cancellation went through in Stripe test mode
+- [ ] A backup was restored into a spare project
+
+## Rolling back
+
+Website: promote the previous deployment in Vercel. Services: roll back in Render. Database: migrations only move forward, so write a new one that undoes the change.
