@@ -10,7 +10,7 @@ async function enter(page: Page, a: Admin) {
 /** Opens a folded action, fills it in and sends it. */
 async function act(page: Page, open: string, send: string, fill: Record<string, string> = {}, scope = page.locator("main")) {
   const box = scope.locator("details").filter({ has: page.locator("summary", { hasText: new RegExp(`^${open}$`) }) }).first(); await box.locator("summary").first().click();
-  for (const [k, v] of Object.entries({ ...fill, Reason: "Checked by the test" })) { const exact = box.getByLabel(k, { exact: true }), f = (await exact.count()) ? exact.first() : box.locator("label").filter({ hasText: new RegExp(`^${k}`) }).locator("input, select, textarea").first(); if (k === "Reason" && (await f.count()) === 0) continue; if ((await f.evaluate((e) => e.tagName)) === "SELECT") await f.selectOption(v); else await f.fill(v); }
+  for (const [k, v] of Object.entries({ ...fill, Reason: "Checked by the test" })) { const exact = box.getByLabel(k, { exact: true }), f = (await exact.count()) ? exact.first() : box.locator("label").filter({ hasText: new RegExp(`^${k}`) }).locator("input, select, textarea").first(); if (k === "Reason" && (await f.count()) === 0) continue; if ((await f.evaluate((e) => e.tagName)) === "SELECT") await f.selectOption(v); else if ((await f.getAttribute("type")) === "checkbox") await f.check(); else await f.fill(v); }
   await box.getByRole("button", { name: send, exact: true }).click();
 }
 const done = (page: Page, text: string | RegExp) => expect(page.getByRole("status").filter({ hasText: text })).toBeVisible();
@@ -67,6 +67,20 @@ test("the owner refunds an invoice, cancels a plan, and prices and coupons reach
   await act(page, "Add a plan", "Add plan", { Name: `Plan ${code}`, Code: code, "Price in dollars, including GST": "7.50", Products: "5", "Stores for each product": "3" }); await done(page, "Plan saved."); const first = await priceId(); expect(first).toBeTruthy();
   await act(page, "Edit", "Save plan", { "Price in dollars, including GST": "8.50" }, page.locator("section.rounded-xl").filter({ hasText: `Plan ${code}` }).last()); await expect.poll(priceId).not.toBe(first);
   await act(page, "Create a coupon", "Create coupon", { Code: code.toUpperCase(), "Discount type": "percent", Discount: "15" }); await done(page, "Coupon created."); expect((await db.query(`select provider_coupon_id as p from coupons where code = $1`, [code.toUpperCase()])).rows[0].p).toBeTruthy();
+});
+test("the owner replaces the made-up business details", async ({ page }) => {
+  await enter(page, owner); await expect(page.getByText("Made-up business details")).toBeVisible(); await page.goto("/admin/legal");
+  await act(page, "Publish a version", "Publish version", { Version: "9.9", "Lawyer who approved it": "A Lawyer", "The matching text is live": "" }); await expect(page.getByRole("main").getByRole("alert")).toContainText("still made up");
+  await page.goto("/admin/configuration"); await expect(page.getByText("Made up", { exact: true })).toHaveCount(5); const real = { "Legal name": "Test Trading", Address: "2 Test Road, Testville VIC 3000", "State whose law applies": "Victoria", "Contact email": "hello@business.test.au" };
+  try {
+    await act(page, "Edit business details", "Save details", { ...real, ABN: "51 824 753 557" }); await expect(page.getByRole("main").getByRole("alert")).toContainText("ABN isn't valid"); await expect(page.getByLabel("Legal name")).toHaveValue("Test Trading");
+    await page.locator("input[name=abn]").fill("51 824 753 556"); await page.getByLabel("Registered for GST").check(); if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/business-open.png` }); await page.getByRole("button", { name: "Save details" }).click();
+    await done(page, "Business details saved."); await expect(page.getByText("Made up", { exact: true })).toHaveCount(0); await expect(page.getByText("51 824 753 556", { exact: true })).toBeVisible();
+    await act(page, "Send GST setting again", "Send again"); await done(page, "GST setting sent.");
+    await page.goto("/admin/security?area=business"); await expect(page.getByRole("cell", { name: /Business update/ }).first()).toBeVisible();
+  } finally {
+    await db.query(`update business_profile set legal_name = 'Placeholder Business Name', abn = '00000000000', address = '1 Placeholder Street, Sampletown NSW 0000', state = 'New South Wales', contact_email = 'contact@example.com', gst_registered = false`); await db.query(`update system_settings set value = '""' where key in ('business_name', 'business_contact')`);
+  }
 });
 for (const [name, size] of [["desktop", { width: 1360, height: 900 }], ["phone", { width: 375, height: 800 }]] as const) test(`every admin page fits a ${name} and loads without errors`, async ({ page }) => {
   await page.setViewportSize(size); const a = await makeAdmin("super_admin"), errors: string[] = []; await enter(page, a); page.on("console", (m) => { if (m.type() === "error") errors.push(`${page.url()}: ${m.text()}`); });

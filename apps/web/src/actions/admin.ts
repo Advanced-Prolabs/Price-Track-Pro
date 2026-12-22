@@ -5,7 +5,7 @@ import { z } from "zod";
 import { adminSession } from "@/app/(admin)/admin/_lib/admin";
 import { adminError, cents, sydneyToIso } from "@/app/(admin)/admin/_lib/text";
 import type { FormState } from "@/components/client";
-import { cancelProviderSubscription, refundInvoice, resyncSubscription, syncCoupon, syncPlanPrice, type Result } from "@/lib/billing/admin";
+import { cancelProviderSubscription, refundInvoice, resyncSubscription, syncCoupon, syncGstSetting, syncPlanPrice, type Result } from "@/lib/billing/admin";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 
 /** Each change is one database function, which checks the permission, makes the change and writes the audit record together. */
@@ -98,6 +98,14 @@ export async function retryDelivery(_: FormState, f: FormData) { return run("adm
 
 // System
 export async function saveSetting(_: FormState, f: FormData): Promise<FormState> { const v = s(f, "value"), p_value = v === "true" ? true : v === "false" ? false : int(f, "value"); return p_value === null ? { message: "Enter a whole number." } : run("admin_set_setting", { p_key: s(f, "key"), p_value, ...reason(f) }, "Setting saved."); }
+const GST_NOT_SENT = "The payment provider's running plans weren't all updated. Use “Send GST setting again”.";
+export async function saveBusiness(_: FormState, f: FormData): Promise<FormState> {
+  const { db } = await adminSession(), gst = on(f, "gst_registered"), before = (await db.rpc("business_details")).data as { gst_registered: boolean } | null;
+  const r = await call("admin_save_business", { p: { legal_name: s(f, "legal_name"), abn: s(f, "abn"), address: s(f, "address"), state: s(f, "state"), contact_email: s(f, "contact_email"), gst_registered: gst }, ...reason(f) });
+  if (r.message !== undefined) return { message: r.message };
+  return before?.gst_registered === gst ? { ok: true, message: "Business details saved." } : withProvider(await syncGstSetting(), "Business details saved.", `The details are saved. ${GST_NOT_SENT}`);
+}
+export async function resendGst(): Promise<FormState> { const { me } = await adminSession(); return !me.needs_second_step && me.permissions.includes("system.write") ? withProvider(await syncGstSetting(), "GST setting sent.", GST_NOT_SENT) : { message: adminError("forbidden") }; }
 export async function saveFlag(_: FormState, f: FormData) { return run("admin_set_flag", { p_key: s(f, "key"), p_enabled: s(f, "value") === "true", ...reason(f) }, "Feature updated."); }
 export async function recordBackupCheck(_: FormState, f: FormData) { return run("admin_record_backup_check", { p_note: s(f, "reason") }, "Backup check recorded."); }
 export async function grantRole(_: FormState, f: FormData) { return run("admin_grant_role", { p_email: s(f, "email"), p_role: s(f, "role"), ...reason(f) }, "Role given."); }
