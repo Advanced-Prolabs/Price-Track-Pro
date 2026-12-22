@@ -37,7 +37,7 @@ Register on the website, confirm the address, then run once:
 OWNER_EMAIL=you@example.com DATABASE_URL=... pnpm admin:bootstrap
 ```
 
-Turn on two-step sign-in in Account settings, then open `/admin`.
+Then open `/admin`. We recommend turning on two-step sign-in under My sign-in there.
 
 ## 6. Before opening to the public
 

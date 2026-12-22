@@ -2,7 +2,7 @@
  * Makes one registered customer the owner (super_admin).
  *   OWNER_EMAIL=... DATABASE_URL=... pnpm admin:bootstrap
  * The person first creates an account on the website and confirms the address, so no password is
- * ever created, shown or stored here. The role does nothing until they turn on two-step sign-in.
+ * ever created, shown or stored here. Two-step sign-in is recommended.
  */
 import pg from "pg";
 import { databaseSsl } from "../apps/worker/src/ssl";
@@ -22,7 +22,7 @@ try {
     if (!user?.email_confirmed_at) throw new Error("No confirmed account has that address. Create one on the website first.");
     await db.query(`insert into user_roles (user_id, role_code) values ($1, 'super_admin')`, [user.id]);
     await db.query(`insert into administrator_audit_logs (action, target_type, target_id, after, reason) values ('role.grant', 'user', $1, '{"role":"super_admin"}', 'First owner, set by the bootstrap script')`, [user.id]);
-    console.log("Owner role given. Next: turn on two-step sign-in in Account settings, then open /admin.");
+    console.log("Owner role given. Next: open /admin, and turn on two-step sign-in under My sign-in.");
   }
   await db.query("commit");
 } catch (e) { await db.query("rollback"); console.error((e as Error).message); process.exitCode = 1; } finally { await db.end(); }

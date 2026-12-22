@@ -32,8 +32,10 @@ test("a temporary password must be changed at the first sign-in", async ({ page 
   await db.query(`insert into user_roles (user_id, role_code) values ($1, 'super_admin')`, [id]);
   await signIn(page, email, "temporary-pass-1"); await expect(page).toHaveURL(/\/reset\?first=1$/);
   for (const p of ["/settings", "/products", "/admin"]) { await page.goto(p); await expect(page).toHaveURL(/\/reset\?first=1$/); }
-  await page.getByLabel("New password").fill("my-own-long-one-7"); await page.getByRole("button", { name: "Save password" }).click(); await expect(page).toHaveURL(/\/dashboard$/);
-  await page.goto("/admin"); await expect(page.getByText("Turn on two-step sign-in first")).toBeVisible();
+  await page.getByLabel("New password").fill("my-own-long-one-7"); await page.getByRole("button", { name: "Save password" }).click();
+  // Nobody accepted the terms for them when the account was made.
+  await expect(page.getByRole("heading", { name: "Before you start" })).toBeVisible(); await page.getByRole("checkbox").check(); await page.getByRole("button", { name: "Accept and continue" }).click(); await expect(page).toHaveURL(/\/dashboard$/);
+  await page.goto("/admin"); await expect(page.getByRole("heading", { level: 1, name: "Admin overview" })).toBeVisible();
   await page.context().clearCookies(); await signIn(page, email, "temporary-pass-1"); await expect(page.getByText("don't match an account")).toBeVisible(); await signIn(page, email, "my-own-long-one-7"); await expect(page).toHaveURL(/\/dashboard$/);
 });
 test("two-step sign-in, data download and account deletion", async ({ page }) => {

@@ -36,7 +36,8 @@ Do not open SMS until 4, 5 and 6 are done. Do not open payments until 11 and 12 
 | Each customer sees only their own records | Done | Row-level security in migration `000400` |
 | Encryption in transit | Done | HTTPS is enforced by header. Certificates come from the hosts. |
 | Encryption at rest | Relies on Supabase | Confirm in its agreement |
-| Staff access limited, with two-step sign-in | Done | `private.has_permission`; `admin_requires_mfa` is on |
+| Staff access limited by role | Done | `private.has_permission` |
+| Two-step sign-in for staff | Optional | Each administrator chooses. The owner can require it for all in Configuration (`admin_requires_mfa`). Consider requiring it before staff other than the owner get access |
 | Staff changes recorded and unchangeable | Partly | The log cannot be edited. Staff screens are still being built. |
 | Download my data | Done | `export_my_data`. Sign-in records and the coded email are given on request. |
 | Correct my data | Partly | No self-service email change |

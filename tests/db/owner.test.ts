@@ -106,6 +106,36 @@ describe("account access", () => {
   });
 });
 
+describe("adding people", () => {
+  const add = (o: object = {}, by = owner) => call(by.client, "admin_create_user", { p_email: `made${Date.now()}x${Math.round(Math.random() * 1e6)}@example.test`, p_name: "Made Byhand", p_password: "given-horse-11", p_must_change: true, p_access: "none", p_plan: null, p_until: null, p_days: null, p_reason: why, ...o }) as Promise<string>;
+  const signIn = async (uid: string, password = "given-horse-11") => { const email = (await one(`select email from auth.users where id = $1`, uid)).email, client = anon(), r = await client.auth.signInWithPassword({ email, password }); if (r.error) throw r.error; return { id: uid, email, client, user: r.data.user! }; };
+  it("makes an account that signs in with the given password and is asked to change it", async () => {
+    const u = await signIn(await add()); expect(u.user.app_metadata).toMatchObject({ temporary_password: true, provider: "email" }); expect(await plan(u)).toBeNull(); expect(await call(u.client, "legal_to_accept")).not.toEqual([]);
+    expect((await u.client.auth.updateUser({ password: "chosen-horse-12" })).error).toBeNull(); expect((await signIn(u.id, "chosen-horse-12")).user.app_metadata.temporary_password).toBeUndefined();
+    expect((await admin.auth.admin.getUserById(u.id)).data.user?.identities).toHaveLength(1); const log = JSON.stringify((await db.query(`select * from administrator_audit_logs where target_id = $1`, [u.id])).rows); expect(log).toContain("customer.create"); expect(log).not.toContain("given-horse"); expect(log).not.toContain(u.email);
+    expect((await signIn(await add({ p_must_change: false }))).user.app_metadata.temporary_password).toBeUndefined();
+  });
+  it("gives a plan, a trial or an exemption, or nothing at all when one is refused", async () => {
+    const pro = (await one(`select id from subscription_plans where code = 'pro'`)).id; expect(await plan(await signIn(await add({ p_access: "plan", p_plan: pro, p_until: days(30) })))).toMatchObject({ source: "subscription", plan: { code: "pro" } });
+    expect(await plan(await signIn(await add({ p_access: "trial", p_days: 14 })))).toMatchObject({ source: "trial" });
+    const free = await signIn(await add({ p_access: "exempt" })); expect(await plan(free)).toMatchObject({ source: "exempt", plan: { code: "owner" } }); expect(await call(free.client, "admin_me")).toBeNull(); await expect(call(free.client, "admin_customers")).rejects.toThrow("forbidden");
+    expect((await free.client.from("profiles").update({ plan_exempt: true }).eq("id", free.id).select()).error).toBeTruthy();
+    const email = `half${Date.now()}@example.test`; await expect(add({ p_email: email, p_access: "plan", p_plan: pro, p_until: days(-1) })).rejects.toThrow("bad_date"); expect(await one(`select 1 as x from auth.users where email = $1`, email)).toBeUndefined();
+  });
+  it("refuses a used address, a bad address and a short password", async () => {
+    await expect(add({ p_email: owner.email.toUpperCase() })).rejects.toThrow("email_taken"); await expect(add({ p_email: "nope" })).rejects.toThrow("bad_email"); await expect(add({ p_password: "short" })).rejects.toThrow("bad_password"); await expect(add({ p_password: "é".repeat(40) })).rejects.toThrow("bad_password");
+  });
+  it("ends an exemption, and pauses what the person's own plan has no room for", async () => {
+    const u = await makeUser({ plan: "basic" }), ex = (p_exempt: boolean) => call(owner.client, "admin_set_plan_exemption", { p_user: u.id, p_exempt, p_reason: why }), max = (await one(`select max_products as m from subscription_plans where code = 'basic'`)).m, l = await makeListing();
+    await ex(true); for (let i = 0; i < max + 2; i++) await watch(u.id, [l.listingId]); await ex(false); expect((await one(`select count(*)::int as n from monitored_products where user_id = $1 and status = 'active'`, u.id)).n).toBe(max); await expect(ex(false)).rejects.toThrow("no_change");
+  });
+  it("sets a password for someone who already has an account", async () => {
+    const u = await makeUser(), set = (p_password: string, p_must_change: boolean, id = u.id, by = owner) => call(by.client, "admin_set_password", { p_user: id, p_password, p_must_change, p_reason: why });
+    await set("support-set-12", true); await expect(signIn(u.id, "correct-horse-9")).rejects.toThrow(); expect((await signIn(u.id, "support-set-12")).user.app_metadata.temporary_password).toBe(true); await set("support-set-13", false); expect((await signIn(u.id, "support-set-13")).user.app_metadata.temporary_password).toBeUndefined();
+    await expect(set("support-set-14", true, owner.id)).rejects.toThrow("own_account"); await expect(set("support-set-14", true, u.id, support)).rejects.toThrow("forbidden");
+  });
+});
+
 describe("logs", () => {
   it("takes personal details and keys out of saved errors", async () => {
     const { error } = await admin.from("app_logs").insert({ source: "website", level: "error", message: "Failed for jo@example.com at https://x.test/reset?token=abc123 key sb_secret_abcdefghijklmnop phone +61 412 345 678", detail: { stack: "mail kim@example.com", key: "whsec_abcdefghijklmnop" } }); expect(error).toBeNull();

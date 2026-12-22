@@ -1,12 +1,13 @@
-import { changeAccess, deleteCustomer, resetAccess } from "@/actions/admin";
+import { changeAccess, deleteCustomer, resetAccess, setPassword } from "@/actions/admin";
 import { Badge, Field } from "@/components/ui";
 import { ago, date, dateTime } from "@/lib/format";
 import { deviceName, SIGN_IN, sydneyLocal, today, words } from "../_lib/text";
 import type { Access, Customer } from "../_lib/types";
 import { Act } from "./form";
 import { Facts, Panel, Table } from "./parts";
+import { PasswordFields } from "./password";
 
-/** How a person gets in, and until when. Staff can force a new password but never see or choose one. */
+/** How a person gets in, and until when. A customer's own password is never shown. */
 export function AccessPanel({ c, x, write, full }: { c: Customer; x: Access; write: boolean; full: boolean }) {
   const id = c.profile.id, end = c.profile.access_ends_at, ended = !!end && Date.parse(end) <= Date.now(), staff = c.roles.length > 0, h = (action: string) => ({ id, action });
   const day = (label: string, value: string | null | undefined, required: boolean, hint: string) => <Field label={label} hint={hint}><input className="field max-w-52" type="date" name="value" min={today()} defaultValue={sydneyLocal(value).slice(0, 10)} required={required} /></Field>;
@@ -14,6 +15,7 @@ export function AccessPanel({ c, x, write, full }: { c: Customer; x: Access; wri
     {write && <div className="mt-5 flex flex-wrap gap-2">
       {full && (x.locked ? <Act open="Unlock account" action={changeAccess} label="Unlock" hidden={h("unlock")} /> : <Act open="Lock account" tone="danger" title="They are signed out and can't sign in until you unlock the account. A page that is already open can keep working for up to an hour. A paid plan keeps billing until it is cancelled." action={changeAccess} label="Lock" hidden={h("lock")} />)}
       <Act open="Send password reset" title="Emails the usual reset link to the address on the account. Confirm who you are talking to first." action={resetAccess} label="Send link" hidden={h("password_link")} />
+      {full && <Act open="Set a password" title="Replaces their password and signs them out. They are told by email." action={setPassword} label="Set password" hidden={{ id }}><PasswordFields /></Act>}
       {!x.new_password && <Act open="Require a new password" title="They are signed out, and choose a new password after they next sign in. Nobody here sees it." action={changeAccess} label="Require it" hidden={h("new_password")} />}
       <Act open="Sign out everywhere" title="Ends every session. A page that is already open can keep working for up to an hour." action={resetAccess} label="Sign out" hidden={h("sign_out")} />
       {full && (x.two_step_required ? <Act open="Make two-step optional" action={changeAccess} label="Make optional" hidden={h("stop_requiring_two_step")} /> : <Act open="Require two-step sign-in" title={c.two_step ? "It is already on. This stops them using the website without it." : "They have to set it up before they can use the website again."} action={changeAccess} label="Require it" hidden={h("require_two_step")} />)}

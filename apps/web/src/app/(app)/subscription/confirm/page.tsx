@@ -9,13 +9,14 @@ import { BillingError, type ChangePreview, type CouponTerms, type PlanTerms } fr
 import { billingMessage, changeTerms, discounted, discountText, subscribeTerms } from "@/lib/billing/terms";
 import { date, money } from "@/lib/format";
 import { requireUser } from "@/lib/session";
+import { needsNoPlan } from "@/lib/types";
 export const metadata: Metadata = { title: "Confirm your plan" };
 
 const Row = ({ name, children }: { name: string; children: React.ReactNode }) => <div className="flex justify-between gap-6 py-2.5"><dt className="text-muted">{name}</dt><dd className="num text-right font-medium">{children}</dd></div>;
 export default async function Confirm({ searchParams }: { searchParams: Promise<{ plan?: string; coupon?: string }> }) {
   const { db, user, entitlement: e } = await requireUser(), q = await searchParams, pay = payments(), code = q.coupon?.trim();
   const [gst, open, { data: plan }, { data: paid }] = await Promise.all([gstRegistered(db), salesOpen(), db.from("subscription_plans").select(PLAN_FIELDS).eq("code", q.plan ?? "").eq("is_trial", false).maybeSingle<PlanTerms>(), db.from("subscriptions").select(PAID_FIELDS).eq("user_id", user.id).eq("source", "provider").in("status", ["active", "past_due"]).maybeSingle<PaidPlan>()]);
-  if (!plan) notFound(); if (e?.source === "owner" && !paid) redirect("/subscription");
+  if (!plan) notFound(); if (needsNoPlan(e) && !paid) redirect("/subscription");
   let problem = pay && (paid || open) ? null : billingMessage("billing_closed"), change: ChangePreview | null = null, coupon: CouponTerms | null = null, couponProblem: string | null = null;
   if (pay && paid) try { change = await pay.previewChange(paid.provider_subscription_id, plan); } catch (err) { if (!(err instanceof BillingError)) console.error("billing preview", err); problem = billingMessage(err instanceof BillingError ? err.code : ""); }
   else if (code) { const r = await db.rpc("check_coupon", { p_code: code }); coupon = r.data as CouponTerms | null; if (!coupon) couponProblem = billingMessage(r.error?.message ?? "coupon_not_valid"); }
