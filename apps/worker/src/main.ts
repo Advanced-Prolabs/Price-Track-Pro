@@ -6,7 +6,12 @@ import { runJob, type Extraction, type Extractor, type Job } from "./jobs";
 import { dispatch, providersFromEnv } from "./notify";
 
 const need = (k: string) => { const v = process.env[k]; if (!v) throw new Error(`${k} is required`); return v; };
-const log = (level: string, msg: string, extra: object = {}) => console.log(JSON.stringify({ level, msg, at: new Date().toISOString(), ...extra }));
+const version = process.env.APP_VERSION?.slice(0, 40) || null;
+/** Warnings and errors also go to the admin area's log. A failure to save one stays in the console only. */
+const log = (level: "info" | "warn" | "error", msg: string, extra: object = {}) => {
+  console.log(JSON.stringify({ level, msg, at: new Date().toISOString(), ...extra }));
+  if (level !== "info") db.query(`insert into app_logs (source, level, message, version, detail) values ('tracker', $1, $2, $3, $4)`, [level, msg, version, JSON.stringify(extra)]).catch(() => {});
+};
 const local = /127\.0\.0\.1|localhost/.test(need("DATABASE_URL"));
 const db = new pg.Pool({ connectionString: need("DATABASE_URL"), max: Number(process.env.DB_POOL ?? 8), ssl: local ? undefined : process.env.DATABASE_CA ? { ca: process.env.DATABASE_CA } : { rejectUnauthorized: process.env.DATABASE_SSL_VERIFY !== "false" } });
 db.on("error", (e) => log("error", "database connection lost", { error: e.message }));
@@ -47,8 +52,11 @@ async function every(ms: number, name: string, fn: (c: pg.PoolClient) => Promise
     await pause(ms);
   }
 }
-const beat = () => db.query(`insert into worker_heartbeats values ($1, 'tracker', $2, $3, now(), $4) on conflict (worker_id) do update set last_seen_at = now(), stats = excluded.stats`,
-  [id, process.env.APP_VERSION ?? null, startedAt, JSON.stringify({ slots, running, done, email: providers.email?.name ?? null, sms: providers.sms?.name ?? null, rss_mb: Math.round(process.memoryUsage().rss / 1e6) })]);
+const beat = async () => {
+  if (version) await db.query(`insert into app_releases (source, version) values ('tracker', $1) on conflict (source, version) do update set last_seen_at = now()`, [version]).catch(() => {});
+  await db.query(`insert into worker_heartbeats values ($1, 'tracker', $2, $3, now(), $4) on conflict (worker_id) do update set last_seen_at = now(), stats = excluded.stats`,
+  [id, version, startedAt, JSON.stringify({ slots, running, done, email: providers.email?.name ?? null, sms: providers.sms?.name ?? null, rss_mb: Math.round(process.memoryUsage().rss / 1e6) })]);
+};
 
 const health = http.createServer((_, res) => { const ok = Date.now() - lastOk < 60_000; res.writeHead(ok ? 200 : 503, { "content-type": "application/json" }); res.end(JSON.stringify({ ok, running, done })); }).listen(Number(process.env.PORT ?? 8081));
 for (const s of ["SIGTERM", "SIGINT"] as const) process.on(s, async () => { if (stopping) return; stopping = true; log("info", "stopping"); for (let i = 0; i < 120 && running; i++) await pause(1000); await db.query(`delete from worker_heartbeats where worker_id = $1`, [id]).catch(() => {}); health.close(); await db.end(); process.exit(0); });
