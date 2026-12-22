@@ -69,6 +69,8 @@ test("the owner refunds an invoice, cancels a plan, and prices and coupons reach
   await act(page, "Create a coupon", "Create coupon", { Code: code.toUpperCase(), "Discount type": "percent", Discount: "15" }); await done(page, "Coupon created."); expect((await db.query(`select provider_coupon_id as p from coupons where code = $1`, [code.toUpperCase()])).rows[0].p).toBeTruthy();
 });
 test("the owner replaces the made-up business details", async ({ page }) => {
+  // Plans left by the database tests are unknown to this stand-in for the payment provider, so the GST change would rightly report them as not updated.
+  await db.query(`update subscriptions set status = 'cancelled' where source = 'provider' and status in ('active', 'past_due', 'incomplete')`);
   await enter(page, owner); await expect(page.getByText("Made-up business details")).toBeVisible(); await page.goto("/admin/legal");
   await act(page, "Publish a version", "Publish version", { Version: "9.9", "Lawyer who approved it": "A Lawyer", "The matching text is live": "" }); await expect(page.getByRole("main").getByRole("alert")).toContainText("still made up");
   await page.goto("/admin/configuration"); await expect(page.getByText("Made up", { exact: true })).toHaveCount(5); const real = { "Legal name": "Test Trading", Address: "2 Test Road, Testville VIC 3000", "State whose law applies": "Victoria", "Contact email": "hello@business.test.au" };
