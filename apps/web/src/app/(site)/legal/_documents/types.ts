@@ -1,4 +1,4 @@
-/** Text may hold links, [words](/path), and unknown facts, {{Business name}}, which are shown highlighted. */
+/** Text may hold links, [words](/path), and business details, {{legal_name}}, filled in from the admin area's record. */
 export type Block = string | string[] | { head: string[]; rows: string[][] };
 export interface Section { title: string; body: Block[] }
 /**

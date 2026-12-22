@@ -4,8 +4,8 @@ export const terms: LegalDocument = {
   intro: "These terms are the agreement between you and us for using Price Track Pro. The [acceptable use rules](/legal/acceptable_use) form part of them. The [privacy policy](/legal/privacy) explains how we handle your personal information.",
   sections: [
     { title: "Who we are", body: [
-      "Price Track Pro is provided by {{legal name of the business}} (ABN {{ABN}}) of {{business address}}. In these terms, “we” and “us” mean that business, and “you” means the person who holds the account.",
-      "You can reach us at {{support email}}. If you have an account, you can also write to us from [Help and support](/support).",
+      "Price Track Pro is provided by {{legal_name}} (ABN {{abn}}) of {{address}}. In these terms, “we” and “us” mean that business, and “you” means the person who holds the account.",
+      "You can reach us at {{contact_email}}. If you have an account, you can also write to us from [Help and support](/support).",
     ] },
     { title: "What the service does", body: [
       "You give us links to product pages at online stores. We check the advertised price from time to time, keep a history of it, and tell you when it meets a condition you set.",
@@ -37,7 +37,7 @@ export const terms: LegalDocument = {
       "If there is a problem with the service, you may be entitled to a remedy, including a refund, under the Australian Consumer Law. Nothing in this section limits that. See “Your consumer rights” below.",
       "We also refund you if we charged you by mistake, or charged you after you cancelled. If we stop the service or end your account when you have not seriously broken these terms, we refund the part of your payment that covers the unused time.",
       "If you change your mind part of the way through a period, you keep the service until the period ends and we do not normally refund that period.",
-      "To ask for a refund, use [Help and support](/support) or email {{support email}}. We aim to answer within {{5}} business days. We send approved refunds to the payment method you used.",
+      "To ask for a refund, use [Help and support](/support) or email {{contact_email}}. We aim to answer within 5 business days. We send approved refunds to the payment method you used.",
     ] },
     { title: "What to know about prices", body: [
       "Each price we show is the advertised price we read at the time and store shown beside it. It is not a quote, an offer or a guaranteed checkout price. We cannot make a store honour it. Check the price, stock, delivery cost and store’s terms before you buy.",
@@ -89,11 +89,11 @@ export const terms: LegalDocument = {
       "If you do not agree, you can cancel before the change starts. If the change starts during a period you have already paid for, we refund the unused part. Where we need your agreement to a new version, we ask you for it. We keep a record of the version you accepted and when.",
     ] },
     { title: "Complaints", body: [
-      "Please tell us first, so that we can try to fix it. Use [Help and support](/support) and choose “A complaint”, or email {{complaints email}}. We aim to reply within {{2}} business days and to give you an answer within {{15}} business days. If we need longer, we tell you why.",
+      "Please tell us first, so that we can try to fix it. Use [Help and support](/support) and choose “A complaint”, or email {{contact_email}}. We aim to reply within 2 business days and to give you an answer within 15 business days. If we need longer, we tell you why.",
       "You do not have to come to us first. You can contact your state or territory consumer protection agency at any time, and you may be able to go to a small claims court or tribunal. The [ACCC website](https://www.accc.gov.au/) explains your options. For a privacy complaint, see the [privacy policy](/legal/privacy).",
     ] },
     { title: "Law and other matters", body: [
-      "The law of {{state or territory}}, Australia applies to these terms. Either of us can take a dispute to the courts and tribunals there. This does not take away any right you have to use a court or tribunal, or the protection of a law, where you live.",
+      "The law of {{state}}, Australia, applies to these terms. Either of us can take a dispute to the courts and tribunals there. This does not take away any right you have to use a court or tribunal, or the protection of a law, where you live.",
       "If part of these terms cannot be enforced, the rest still applies. If one of us does not act on a breach straight away, that does not give up the right to act later. We may transfer this agreement to a business that takes over the service if your rights are not reduced. We tell you first, and you can cancel.",
     ] },
   ],

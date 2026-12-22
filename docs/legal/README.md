@@ -14,16 +14,19 @@ Law and supplier facts were checked on 22 December 2026 against the code at comm
 
 The customer documents are in `apps/web/src/app/(site)/legal/_documents`: terms and conditions (including refunds), privacy policy and acceptable use.
 
-## Facts still needed from the owner
+## Business details
 
-These are shown as highlighted gaps on the website. Search the documents for `{{`.
+The owner asked for made-up details for now, which can be edited. The legal pages read the legal name, ABN, address, state and contact email from one record that staff edit in the admin Configuration area (`business_details()`). Made-up values are highlighted, with a notice, until someone replaces them.
 
-- Legal name of the business, ABN, street address and postal address
-- State or territory for the governing law
-- Email addresses for support, privacy, complaints, security and retailers. One address can do several jobs.
-- Whether the business is registered in Australia, and whether it is registered for GST
-- The reply times you can keep. The drafts suggest 2 and 5 business days to reply and 15 business days to resolve.
-- The backup period and the countries in the Stripe agreement
+**Before launch, the owner must:**
+
+- Replace every made-up detail with the real one. Trading or sending messages under a made-up name or ABN is not allowed.
+- Confirm that the state is the right governing law. The pages use the business's state.
+- Confirm the promises in the text: a first reply to complaints within 2 business days, refund answers and privacy confirmations within 5, complaint answers within 15, and backups replaced within about 7 days.
+- Confirm the countries named for Stripe against its agreement.
+- Decide whether one contact email is enough for support, privacy, complaints, security and stores. The pages use it for all of them.
+
+Once customers have accepted a version, changing the legal name, ABN or state changes the words they agreed to. Publish a new version when that happens.
 
 The drafts assume an Australian business that sells to consumers in Australia. If it is registered elsewhere, Australian consumer, privacy and spam law will still usually apply to Australian customers, but the entity details, tax, governing law and SMS sender registration need another look.
 
@@ -32,5 +35,5 @@ The drafts assume an Australian business that sells to consumers in Australia. I
 1. Change the text and its `version` in `_documents`. Once anyone has accepted a version, never edit that version's text. Git keeps the old wording as evidence.
 2. Have the lawyer approve it. Record the lawyer's name and the date.
 3. Deploy the website first. Then publish the same version number in `legal_documents`. The page shows a red notice while the two differ.
-4. Drop `-draft` from the version only when the lawyer has approved it and no `{{` gaps remain. The draft notice stays until both are true.
+4. Drop `-draft` from the version only when the lawyer has approved it and no business detail is a placeholder.
 5. Give at least 30 days' notice of a change that could disadvantage customers, as the terms promise.

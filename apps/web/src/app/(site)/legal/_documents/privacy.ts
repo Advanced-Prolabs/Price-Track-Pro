@@ -10,7 +10,7 @@ export const privacy: LegalDocument = {
       "Our main database is in Sydney. Some suppliers handle information in Singapore and the United States.",
       "You can download your main account data or delete your account yourself, at any time.",
     ]] },
-    { title: "Who we are", body: ["Price Track Pro is run by {{legal name of the business}} (ABN {{ABN}}). For anything about privacy, email {{privacy email}}, write to {{postal address}}, or choose “My personal information” in [Help and support](/support). Ask us if you would like this policy in another format. It is free."] },
+    { title: "Who we are", body: ["Price Track Pro is run by {{legal_name}} (ABN {{abn}}). For anything about privacy, email {{contact_email}}, write to {{address}}, or choose “My personal information” in [Help and support](/support). Ask us if you would like this policy in another format. It is free."] },
     { title: "What we collect", body: [
       { head: ["Information", "When and how"], rows: [
         ["Email address, password and, if you give it, your name", "When you create an account. We store the password only in scrambled (hashed) form."],
@@ -41,7 +41,7 @@ export const privacy: LegalDocument = {
         ["Render", "The background service that checks prices and prepares alerts", "Singapore"],
         ["Resend", "Email address and the content of our emails", "United States"],
         ["Twilio", "Mobile number and the content of our SMS messages, if you use SMS", "United States and the phone networks that deliver the message"],
-        ["Stripe", "Your email address, account number and card details, when online payment opens", "{{countries in the Stripe agreement, including the United States}}"],
+        ["Stripe", "Your email address, account number and card details, when online payment opens", "Australia, Ireland, the United States and other countries where Stripe works"],
       ] },
       "Our own staff can see customer information only if their role needs it. They must use two-step sign-in, and we record the changes they make to accounts.",
       "We may also give information to advisers who must keep it private, to a regulator, court or police when the law requires or allows it, or to a business that takes over the service. If the service is taken over, we tell you first.",
@@ -69,13 +69,13 @@ export const privacy: LegalDocument = {
         ["Copies held by our email and SMS suppliers", "About 30 days for email. For SMS, 13 months or more unless we delete it sooner."],
         ["Shared price history", "Indefinitely. It is about products, not people."],
       ] },
-      "When you delete your account, most of the information above goes straight away. Backup copies, where our supplier makes them, are replaced within about {{7}} days.",
+      "When you delete your account, most of the information above goes straight away. Backup copies, where our supplier makes them, are replaced within about 7 days.",
     ] },
     { title: "Seeing, correcting and deleting your information", body: [
       "In [Account settings](/settings) you can change your details, download your main account data and delete your account. The download leaves out a few records, such as sign-in records and the coded form of your email address. Ask us for those, or to correct something you cannot change yourself, such as your email address.",
       "We may need to check that the request comes from you. We aim to answer within 30 days, and we do not charge you to ask or to correct something. If we have to refuse, we tell you why in writing and how to complain.",
     ] },
-    { title: "Privacy complaints", body: ["Write to {{privacy email}} or use [Help and support](/support). Tell us what happened and what you would like us to do. We confirm that we have your complaint within {{5}} business days, look into it, and aim to answer in writing within 30 days.", "If you are not satisfied, or do not hear from us within 30 days, you can complain to the [Office of the Australian Information Commissioner](https://www.oaic.gov.au/privacy/privacy-complaints). It is free."] },
+    { title: "Privacy complaints", body: ["Write to {{contact_email}} or use [Help and support](/support). Tell us what happened and what you would like us to do. We confirm that we have your complaint within 5 business days, look into it, and aim to answer in writing within 30 days.", "If you are not satisfied, or do not hear from us within 30 days, you can complain to the [Office of the Australian Information Commissioner](https://www.oaic.gov.au/privacy/privacy-complaints). It is free."] },
     { title: "Changes to this policy", body: ["We update this policy when what we do changes. The version is at the top of the page. If a change matters to you, we email you before it takes effect, and where we need your agreement we ask for it."] },
   ],
 };

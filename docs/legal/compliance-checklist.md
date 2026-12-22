@@ -9,10 +9,10 @@ Draft for legal review. Checked against the code at commit `195f778` on 22 Decem
 | # | Item | Status | Who |
 |---|---|---|---|
 | 1 | A lawyer approves the terms, privacy policy and acceptable use rules | Drafted | Owner |
-| 2 | Business name, ABN, addresses, contacts and governing law filled in | Owner | Owner |
+| 2 | **Replace the made-up business details** in admin Configuration: legal name, ABN, address, state, contact email and GST status | Placeholders until the owner does this. The legal pages highlight them. | Owner |
 | 3 | Email alerts and trial reminders can be stopped without signing in | Done | |
 | 4 | SMS alerts have an opt-out, and STOP replies are acted on | Done in code. Test it with the real sender. | Owner |
-| 5 | Every message shows the business's legal name and contact details | Built. Fill in `business_name` and `business_contact`. | Owner |
+| 5 | Every message shows the business's legal name and contact details | Built. Send nothing to real customers until item 2 is done. | Owner |
 | 6 | SMS sender name registered, or a normal number used | Owner | Owner |
 | 7 | Terms of each launch store read and recorded; only acceptable stores switched on | Not started. Turn on `reviewed_stores_only` until this is done. It is off by default. | Owner |
 | 8 | Supplier data agreements accepted (Supabase, Vercel, Render, Resend, Twilio, Stripe) | Owner | Owner |
