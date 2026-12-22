@@ -1,0 +1,5 @@
+import type { Metadata } from "next";
+export const metadata: Metadata = { title: "For retailers" };
+export default function Bot() {
+  return <article className="mx-auto max-w-2xl space-y-4 px-5 py-12"><h1 className="text-3xl font-bold tracking-tight">Information for retailers</h1><p>Our price checker visits public product pages that our customers ask it to watch. It identifies itself as <code className="rounded bg-brand-tint px-1.5 py-0.5">PriceTrackPro</code>.</p><h2 className="pt-2 text-xl font-semibold">What it does</h2><ul className="list-disc space-y-1 pl-5"><li>Reads robots.txt before it visits a page, and follows it.</li><li>Checks each page once for all customers, with a pause between requests.</li><li>Stops when it is refused, and slows down when asked.</li><li>Does not sign in, solve CAPTCHAs or hide where it comes from.</li></ul><h2 className="pt-2 text-xl font-semibold">How to stop or limit it</h2><p>Add this to your robots.txt. It takes effect within a day.</p><pre className="overflow-x-auto rounded-lg border border-line bg-card p-4 text-sm">{"User-agent: PriceTrackPro\nDisallow: /"}</pre></article>;
+}

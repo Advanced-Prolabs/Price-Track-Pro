@@ -1,0 +1,33 @@
+@import "tailwindcss";
+@import "@fontsource-variable/figtree";
+
+@theme {
+  --font-sans: "Figtree Variable", ui-sans-serif, system-ui, sans-serif;
+  --color-paper: #f3f6f5;
+  --color-card: #ffffff;
+  --color-ink: #10231f;
+  --color-muted: #52655f;
+  --color-line: #d8e1de;
+  --color-brand: #0b5d4e;
+  --color-brand-dark: #08463b;
+  --color-brand-tint: #e2efeb;
+  --color-down: #0a7a35;
+  --color-down-tint: #e3f4e8;
+  --color-up: #b03a15;
+  --color-up-tint: #fbe9e2;
+  --color-warn: #7a5300;
+  --color-warn-tint: #fdf1d3;
+}
+@layer base {
+  html { color-scheme: light; }
+  body { @apply bg-paper text-ink antialiased; }
+  h1, h2, h3 { text-wrap: balance; }
+  :focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+  button:not(:disabled), select { cursor: pointer; }
+}
+@layer components {
+  .field { @apply w-full rounded-lg border border-line bg-card px-3 py-2.5 text-base sm:text-[15px] placeholder:text-muted/80; }
+  .field:user-invalid { @apply border-up; }
+  .num { font-variant-numeric: tabular-nums; }
+}
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
