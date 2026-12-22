@@ -7,7 +7,7 @@ Follows the owner's Master Implementation Directive of 22 December 2026 (project
 | Area | Status | Notes |
 |---|---|---|
 | Price engine: several signals, confidence, statuses, unusual changes held | Tested | Real pages: The Good Guys 6 of 6 confirmed, JB Hi-Fi 0 of 6 |
-| Store adapters: JB Hi-Fi, The Good Guys, Harvey Norman, Bing Lee, Appliances Online | Appliances Online works. The other four are switched off | They refuse our reader, see below |
+| Store adapters: JB Hi-Fi, The Good Guys, Harvey Norman, Bing Lee, Appliances Online | Appliances Online and The Good Guys work. The other three are switched off | The Good Guys has also refused at times, see below |
 | Browser intelligence: learned store rules, tests, approval, rollback, health | Tested | In the admin area under Browser intelligence |
 | Tasks for a person, visible browser, price entry by a person | Tested | |
 | Schedules by demand and activity, sale periods, daily browser limit, cost estimates | Tested | Cost is an estimate from the hosting price you enter |
@@ -35,6 +35,15 @@ Follows the owner's Master Implementation Directive of 22 December 2026 (project
 
 ## Real store pages, 22 December 2026
 
+Third round, late evening in Sydney, through the whole app on a developer machine: paste the link, first look, home screen, next check. Same product at both stores (De'Longhi ECAM45086T).
+
+| Store | Result |
+|---|---|
+| The Good Guys | Confirmed $1,198 in 7 seconds. The page data alone agreed with the browser, so the check 5 minutes later took 2 seconds |
+| Appliances Online | Confirmed $1,704 in 8 seconds. Needs the browser each time, so the check 5 minutes later took 8 seconds |
+
+The Good Guys is open again after this. It may refuse again, and then visits stop by themselves. The full app has not run on hosted servers yet.
+
 Second round, with the rebuilt reader (`pnpm measure:store`), one page about every 10 seconds, stopping at the first refusal:
 
 | Store | Result |
@@ -45,7 +54,7 @@ Second round, with the rebuilt reader (`pnpm measure:store`), one page about eve
 | Bing Lee | Refused: a DataDome CAPTCHA |
 | JB Hi-Fi | Not visited. Its rules require signed requests |
 
-The three that refused are set to restricted. Asking them for permission or a product feed is the way to add them. No other store has been tried.
+Harvey Norman and Bing Lee are set to restricted. Asking them for permission or a product feed is the way to add them. No other store has been tried.
 
 First round:
 

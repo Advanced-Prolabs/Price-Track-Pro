@@ -48,7 +48,7 @@ describe("extraction service", () => {
   });
   it("says who it is", () => expect(new Set(seen.map((s) => s.ua))).toEqual(new Set(["Mozilla/5.0 (compatible; PriceTrackPro/1.0; +https://ptp.example/bot)"])));
   it("stops at a CAPTCHA and does not try again with a browser", async () => {
-    expect((await run("/captcha")).result).toMatchObject({ status: "blocked", reason: "access_denied", amountCents: null }); expect(tries("/captcha")).toBe(1);
+    expect((await run("/captcha")).result).toMatchObject({ status: "blocked", reason: "challenge", amountCents: null }); expect(tries("/captcha")).toBe(1);
   });
   it("recognises a CAPTCHA that appears in the browser", async () => expect((await run("/js-captcha")).result).toMatchObject({ status: "blocked", reason: "challenge" }));
   it("obeys robots.txt, also after a redirect", async () => {

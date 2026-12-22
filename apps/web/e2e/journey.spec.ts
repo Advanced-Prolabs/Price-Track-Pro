@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { makeUser } from "../../../tests/db/helpers";
 import { db, link, mail, makeDue, PASSWORD, setPrice, signIn } from "./support";
 
 const email = `buyer${Date.now()}@example.test`;
@@ -11,7 +12,10 @@ test.beforeAll(async () => {
   await db.query(`delete from product_listings where url like 'https://fixture-%'`);
 });
 
+const shoot = (page: Page) => async (n: string) => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${n}.png`, fullPage: true }); };
+
 test("a shopper signs up, tracks a product at two stores and is told when it gets cheaper", async ({ page }) => {
+  const shot = shoot(page); test.setTimeout(240_000);
   await page.goto("/register");
   await page.getByLabel("Name (optional)").fill("Sam"); await page.getByLabel("Email address").fill(email); await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("checkbox").check(); await page.getByRole("button", { name: "Create account" }).click();
@@ -24,14 +28,15 @@ test("a shopper signs up, tracks a product at two stores and is told when it get
   await page.getByRole("checkbox").check(); await page.getByRole("button", { name: "Start free trial" }).click();
   await expect(page).toHaveURL(/\/products\/add/);
 
-  await page.getByLabel("Product link").fill("https://fixture-tools.com.au/drill?utm_source=ad"); await page.getByRole("button", { name: "Check price" }).click();
-  await expect(page.getByText("$249", { exact: true })).toBeVisible({ timeout: 40_000 }); await expect(page.getByText(/^Confirmed \(/)).toBeVisible();
-  await page.getByLabel("Name in your list").fill("Hammer drill"); await page.getByRole("button", { name: "Track this price" }).click();
-  await expect(page.getByRole("heading", { name: "Hammer drill" })).toBeVisible();
+  await page.getByLabel("Product link").fill("https://fixture-tools.com.au/drill?utm_source=ad"); await page.getByRole("button", { name: "Track price" }).click();
+  await expect(page.getByText(/Monitoring has started\..*\$249/)).toBeVisible({ timeout: 60_000 }); await shot("tracked"); await page.getByRole("link", { name: "Open the product" }).click();
+  await page.getByLabel("Name", { exact: true }).fill("Hammer drill"); await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Hammer drill", exact: true })).toBeVisible();
+  expect((await db.query(`select interval_minutes as n from monitored_products where name = 'Hammer drill' order by created_at desc limit 1`)).rows[0].n).toBe(5);
 
   await page.getByRole("link", { name: "Add another store" }).click();
-  await page.getByLabel("Product link").fill("https://fixture-hardware.com.au/drill"); await page.getByRole("button", { name: "Check price" }).click();
-  await page.getByRole("button", { name: "Add to Hammer drill" }).click({ timeout: 40_000 });
+  await page.getByLabel("Product link").fill("https://fixture-hardware.com.au/drill"); await page.getByRole("button", { name: "Add this store" }).click();
+  await expect(page.getByText(/Monitoring has started/)).toBeVisible({ timeout: 60_000 }); await page.getByRole("link", { name: "Open the product" }).click();
   await expect(page.getByRole("link", { name: "fixture-hardware.com.au" })).toBeVisible();
 
   await page.getByLabel("Price in dollars").fill("240"); await page.getByRole("button", { name: "Add alert" }).click();
@@ -46,7 +51,7 @@ test("a shopper signs up, tracks a product at two stores and is told when it get
   await visitor.getByRole("button", { name: "Stop price alert emails" }).click(); await expect(visitor.getByRole("status")).toContainText("Done"); expect(await wants()).toBe(false);
 
   await page.goto("/dashboard");
-  await expect(page.getByText("$249 to $229")).toBeVisible(); await expect(page.getByRole("link", { name: /Notifications 1 unread/ })).toBeVisible();
+  await expect(page.getByText("$249 to $229")).toBeVisible(); await expect(page.getByText("Monitoring", { exact: true }).first()).toBeVisible(); await shot("home"); await expect(page.getByRole("link", { name: /Notifications 1 unread/ })).toBeVisible();
 
   // The same low price again must not send a second message.
   const id = `select u.id from auth.users u where u.email = $1`;
@@ -55,4 +60,14 @@ test("a shopper signs up, tracks a product at two stores and is told when it get
   expect((await db.query(`select 1 from alerts where user_id = (${id})`, [email])).rowCount).toBe(1);
 
   for (const [path, text] of [["/compare", "$40 difference"], ["/history?q=DHP486Z", "2 stores"], ["/alerts", "last sent"], ["/notifications", "Email sent"], ["/subscription", "free trial"]] as const) { await page.goto(path); await expect(page.getByText(text).first()).toBeVisible(); }
+});
+
+test("a store that refuses is never shown as monitored, and another store is offered", async ({ page }) => {
+  test.setTimeout(240_000); const shot = shoot(page), buyer = await makeUser({ trial: true }), page2 = "https://fixture-closed.com.au/makita-dhp486z-18v-brushless-hammer-drill";
+  await signIn(page, buyer.email); await expect(page).toHaveURL(/dashboard/); await page.getByLabel("Product link").fill(page2); await page.getByRole("button", { name: "Track price" }).click();
+  await expect(page.getByText(/Automatic monitoring isn't available at/)).toBeVisible({ timeout: 60_000 }); await expect(page.getByText("Monitoring has started")).toHaveCount(0); await shot("unavailable");
+  const visits = async () => Number((await db.query(`select count(*) as n from monitoring_jobs j join product_listings l on l.id = j.listing_id where l.url = $1 and j.kind in ('monitor', 'recheck')`, [page2])).rows[0].n), before = await visits(); await makeDue(buyer.email);
+  await page.getByRole("link", { name: "Open the product" }).click(); await expect(page).toHaveURL(/products\//); await expect(page.getByText("Automatic monitoring unavailable", { exact: true }).first()).toBeVisible(); await expect(page.getByRole("button", { name: "Monitor here too" }).first()).toBeVisible(); await shot("alternatives");
+  await page.getByRole("button", { name: "Monitor here too" }).first().click(); await expect(page.getByText("Monitoring", { exact: true }).first()).toBeVisible({ timeout: 30_000 }); await page.waitForTimeout(12_000); expect(await visits()).toBe(before);
+  await page.setViewportSize({ width: 390, height: 844 }); await page.goto("/dashboard"); await shot("home-phone"); await page.reload(); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

@@ -17,7 +17,7 @@ export async function startShop(): Promise<Shop> {
     const u = new URL(q.url!, "http://x"), html = (b: string, s = 200) => { r.writeHead(s, { "content-type": "text/html" }); r.end(b); }, json = (b: unknown) => { r.writeHead(200, { "content-type": "application/json" }); r.end(JSON.stringify(b)); };
     hits.set(u.pathname, (hits.get(u.pathname) ?? 0) + 1);
     switch (u.pathname) {
-      case "/robots.txt": r.writeHead(200, { "content-type": "text/plain" }); return r.end("User-agent: *\nDisallow: /private/");
+      case "/robots.txt": r.writeHead(200, { "content-type": "text/plain" }); return r.end("User-agent: *\nCrawl-delay: 20\nDisallow: /private/");
       case "/delayed": return html(shell(ld("249.00"), `<div id="p"></div><script>setTimeout(()=>{${put(`<span class="price">$249</span>${buy}`)}},1800)</script>`));
       // Shows the old price first, as many shops do while a promotion loads.
       case "/promo": return html(shell(ld("199.00"), `<div id="p"><span class="price">$249</span></div>${buy}<script>setTimeout(()=>{${put(`<s>$249</s> <span class="sale-price" style="font-size:32px">$199</span>`)}},450)</script>`));
@@ -27,7 +27,10 @@ export async function startShop(): Promise<Shop> {
       case "/noisy": return html(shell(ld("249.00"), `<div id="p"></div><script>setInterval(()=>fetch('/ping?'+Math.random()).catch(()=>{}),150);setTimeout(()=>{${put(`<span class="price">$249</span>${buy}`)}},300)</script>`));
       case "/ping": open.add(r); return; // Never answers, like some analytics.
       case "/flicker": return html(shell(ld("249.00"), `<div id="p"></div>${buy}<script>let n=0;setInterval(()=>{document.getElementById('p').innerHTML='<span class="price">$'+(200+(n++%50))+'</span>'},100)</script>`));
-      case "/cookies": return html(shell(ld("249.00"), `<div id="p"></div><div role="dialog" id="cookie-box" style="position:fixed;inset:0;background:#fff">We use cookies <button onclick="document.title='accepted'">Accept all</button><button onclick="document.title='declined';this.parentElement.remove();${put(`<span class='price'>$249</span>`).replace(/"/g, "&quot;")}">Reject all</button></div>${buy}`));
+      case "/cookies": return html(shell(ld("249.00"), `<div id="p"></div><div role="dialog" id="cookie-box" style="position:fixed;inset:0;background:#fff">We use cookies <button onclick="document.title='accepted';document.cookie='consent=yes;max-age=9999';document.cookie='cf_bm=1;max-age=9999';this.parentElement.remove();${put(`<span class='price'>$249</span>`).replace(/"/g, "&quot;")}">Accept all</button><button onclick="document.title='declined'">Reject all</button></div>${buy}`));
+      // The banner comes late and lives where ordinary page code can't see it, as some consent services do. The visit after shows none.
+      case "/late-cookies": return html(shell(ld("249.00"), `<div id="p"></div><div id="usercentrics-root"></div>${buy}<script>const show=()=>{${put(`<span class="price">$249</span>`)}};if(/late=yes/.test(document.cookie)){document.title='remembered';show()}else setTimeout(()=>{const s=document.getElementById('usercentrics-root').attachShadow({mode:'open'});s.innerHTML='<div>We use cookies <button>Accept All Cookies</button></div>';s.querySelector('button').onclick=()=>{document.title='accepted';document.cookie='late=yes;max-age=9999';s.innerHTML='';show()}},900)</script>`));
+      case "/pointer": return html(shell(ld("249.00"), `<div id="p"></div>${buy}<div style="height:2000px"></div><script>let m=0,w=0;const go=()=>{if(m>3&&w>0){${put(`<span class="price">$249</span>`)}}};addEventListener('mousemove',()=>{m++;go()});addEventListener('scroll',()=>{w++;go()})</script>`));
       case "/many": return html(shell(ld("249.00"), `<p>RRP $329</p><p>Member price $229</p><p>4 payments of $62.25</p><p>Delivery $12</p><p>Bundle price $399</p><p>Save $80</p><div class="price" style="font-size:30px">$249</div>${buy}<section class="related-products"><div class="price">$19</div></section>`));
       case "/variants": { const v = u.searchParams.get("variant") ?? "1", p = v === "2" ? "299" : "249"; return html(shell(`<script type="application/ld+json">${JSON.stringify({ "@type": "ProductGroup", name: NAME, hasVariant: [["1", "249", "InStock"], ["2", "299", "OutOfStock"]].map(([sku, price, availability]) => ({ "@type": "Product", sku, name: `${NAME} ${sku}`, offers: { "@type": "Offer", price, priceCurrency: "AUD", availability } })) })}</script>`, `<div class="price">$${p}</div>${buy}`)); }
       case "/usd": return html(shell(ld("249.00", { priceCurrency: "USD" }), `<div class="price">US$249</div>${buy}`));
@@ -35,6 +38,14 @@ export async function startShop(): Promise<Shop> {
       case "/moved": r.writeHead(301, { location: "/plain" }); return r.end();
       case "/to-private": r.writeHead(302, { location: "/private/x" }); return r.end();
       case "/plain": return html(shell(ld("249.00"), `<div class="price">$249</div>${buy}`));
+      // The page's data still has last week's price. The page itself shows the new one.
+      case "/stale": return html(shell(ld("249.00") + `<script id="state" type="application/json">${JSON.stringify({ product: { name: NAME, sku: "D1", price: 249 } })}</script>`, `<div id="p"></div>${buy}<script>document.querySelectorAll('[type*=json]').forEach(s=>s.remove());document.head.insertAdjacentHTML('beforeend',${JSON.stringify(ld("229.00")).replace(/<\/script/g, "<\\/script")});${put(`<span class="price">$229</span>`)}</script>`));
+      // A shop system that offers its products as plain data.
+      case "/products/lamp": return html(shell(ld("249.00") + `<link href="https://cdn.shopify.com/x.css"><script>window.Shopify={};Shopify.shop="x";Shopify.currency = {"active":"AUD","rate":"1.0"};</script>`, `<div class="price">$249</div>${buy}`));
+      case "/products/lamp.js": return json({ id: 1, title: NAME, handle: "lamp", vendor: "Makita", available: true, price: 24900, variants: [{ id: 11, title: "Default Title", sku: "D1", price: 24900, compare_at_price: 29900, available: true, barcode: "0088381812345" }] });
+      case "/wall": return html(shell("", `<div id="p"></div><div role="dialog" style="position:fixed;inset:0;background:#fff"><h2>Your privacy</h2><p>We use cookies. Choose what you allow.</p><button>Save my choices</button></div>${buy}`));
+      case "/broken-app": return html(`<html lang="en-AU"><head><title>Shop</title></head><body><div id="root"></div><script>document.getElementById('root').textContent=missing.name</script></body></html>`);
+      case "/loop": r.writeHead(302, { location: "/loop" }); return r.end();
       case "/category": return html(`<html lang="en-AU"><title>Drills</title><body><main><h1>Drills</h1><p>Drill A $99</p><p>Drill B $149</p></main></body></html>`);
       case "/hang": open.add(r); return;
       case "/js-check": return html(shell("", `<div id="p"></div><script>setTimeout(()=>{document.title='Verify you are human';document.body.innerHTML='<p>Verify you are human</p>'},300)</script>`));

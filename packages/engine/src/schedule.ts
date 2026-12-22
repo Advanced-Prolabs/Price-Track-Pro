@@ -61,15 +61,13 @@ export function planNextCheck(i: ScheduleInput, jitter: () => number = Math.rand
   const spread = (m: number) => Math.round(m * (0.95 + jitter() * 0.1));
   const say = (minutes: number, w = why): Plan => ({ minutes: Math.round(minutes), profile, why: w });
   if (i.reason === "rate_limited") return say(Math.max(asked, Math.ceil((i.retryAfterSeconds ?? 3600) / 60)) * 2 ** Math.min(i.consecutiveFailures, 4), "the store asked us to slow down");
-  if (i.status === "blocked") return say(Math.max(asked, 7 * 1440), "the store refused, waiting for a person"); // An administrator reviews these.
-  if (i.needsRecheck) return say(Math.max(i.policyMinutes, 15), "an unusual price needs a second look");
+  if (i.status === "blocked") return say(Math.max(asked, 1440), "the store refused, so we wait a day"); // After three refusals a person decides.
+  if (i.needsRecheck) return say(Math.max(i.policyMinutes, 5), "an unusual price needs a second look");
   if (i.status === "extraction_failed" || i.status === "product_unavailable") return say(Math.min(7 * 1440, spread(asked * 2 ** Math.min(i.consecutiveFailures, 5))), i.status === "product_unavailable" ? "unavailable at the store" : "waiting longer after a failed check");
   // Faster than the customers asked, but only when something is happening, and never past their plan or the store's limit.
   const floor = Math.max(i.policyMinutes, Math.min(i.planMinutes ?? i.requestedMinutes, i.requestedMinutes));
   if (profile !== "standard") { const m = Math.max(floor, Math.min(asked, pr[profile])); return say(Math.max(floor, spread(m))); }
-  // Quiet products are checked less often, unless several people are waiting on them.
-  const quiet = i.changes30d === 0 && i.watchers < 5 ? 1.5 : 1;
-  return say(Math.max(asked, spread(asked * quiet)));
+  return say(Math.max(asked, spread(asked)));
 }
 /** Minutes until the next check. Never shorter than the retailer allows. */
 export const nextCheckMinutes = (i: ScheduleInput, jitter?: () => number) => planNextCheck(i, jitter).minutes;
@@ -81,6 +79,6 @@ export function jobPriority(kind: "preview" | "recheck" | "monitor", watchers: n
   return 100 - Math.min(watchers, 20) - Math.min(changes30d, 10) - (priorityPlan ? 20 : 0);
 }
 
-const RETRYABLE: FailureReason[] = ["timeout", "network_error", "server_error", "browser_crash"];
+const RETRYABLE: FailureReason[] = ["timeout", "network_error", "server_error", "browser_crash", "navigation_failed", "render_failed", "consent_required"];
 export const isRetryable = (r: FailureReason | null) => r !== null && RETRYABLE.includes(r);
 export const backoffSeconds = (attempt: number, jitter = Math.random()) => Math.round(Math.min(3600, 30 * 4 ** (attempt - 1)) * (0.8 + jitter * 0.4));

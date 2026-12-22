@@ -95,6 +95,12 @@ export type FailureReason =
   | "unsafe_url"
   | "too_large"
   | "browser_crash"
+  /** The address did not lead to a page: a dead name, a redirect loop, a broken certificate. */
+  | "navigation_failed"
+  /** The page opened, but its own scripts never drew the product. */
+  | "render_failed"
+  /** A cookie notice covers the page and could not be answered. */
+  | "consent_required"
   | "unsupported_content";
 
 export interface PageSnapshot {

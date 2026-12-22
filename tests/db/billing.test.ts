@@ -153,7 +153,7 @@ describe("cancelling and changing", () => {
     expect(await row(u)).toMatchObject({ code: "pro", scheduled_plan_id: basic.id }); expect((await db.query(`select 1 from monitored_products where user_id = $1 and status = 'active'`, [u.id])).rowCount).toBe(13);
     await fake.renew(sub.id); expect(await row(u)).toMatchObject({ code: "basic", price_cents: 499, scheduled_plan_id: null });
     const active = (await db.query(`select id, interval_minutes from monitored_products where user_id = $1 and status = 'active' order by created_at`, [u.id])).rows;
-    expect(active.map((a) => a.id)).toEqual(ids.slice(0, 10)); expect(active.every((a) => a.interval_minutes === 1440)).toBe(true);
+    expect(active.map((a) => a.id)).toEqual(ids.slice(0, 10)); expect(active.every((a) => a.interval_minutes === 720)).toBe(true);
     expect((await db.query(`select status, channels from monitoring_rules where monitored_product_id = $1 order by threshold_cents nulls first`, [ids[0]])).rows).toEqual([{ status: "paused", channels: ["email"] }, { status: "active", channels: ["in_app", "email"] }, { status: "active", channels: ["email"] }]);
     await db.query(`update monitored_products set status = 'paused' where id = $1`, [ids[1]]);
     expect((await u.client.from("monitored_products").update({ status: "active" }).eq("id", wide)).error?.message).toBe("limit_listings");

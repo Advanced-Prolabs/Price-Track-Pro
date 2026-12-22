@@ -17,7 +17,7 @@ try {
   for (const [i, url] of urls.entries()) {
     if (i) await new Promise((r) => setTimeout(r, delay));
     // The first page suggests how to read the store. The others test that suggestion, as the tracker does.
-    const x: ExtractResponse = await service.extract({ url, mode: i ? (saved ? "test" : "check") : "discover", saved, preferBrowser: true, keepSnapshot: !!out }), r = x.result, n = x.insight!;
+    const x: ExtractResponse = await service.extract({ url, mode: i ? (saved ? "test" : "check") : "discover", saved, order: ["page", "browser"], compare: true, keepSnapshot: !!out }), r = x.result, n = x.insight!;
     if (!i && n.proposal) { saved = { config: n.proposal.config, revision: 1, approved: false }; console.log("suggestion", JSON.stringify(n.proposal, null, 1)); }
     const row = { url: new URL(url).pathname, status: r.status, reason: r.reason, price: r.amountCents && r.amountCents / 100, was: r.originalCents && r.originalCents / 100, currency: r.currency, stock: r.stock, confidence: r.confidence.score, method: r.method, name: r.product.name, ms: r.durationMs, browserMs: n.browserMs, requests: n.requests, kb: Math.round(n.bytes / 1000), ready: n.readiness?.outcome, test: n.test?.passed ?? null, why: n.test?.reason, sources: r.confidence.signals.map((s) => s.source), memoryMb: service.stats().mb };
     rows.push(row); console.log(JSON.stringify(row)); if (out && n.snapshot) writeFileSync(`${out}/${i}.html`, unpackSnapshot(n.snapshot).html); if (r.status === "blocked") { console.log("The store refused. Stopping."); break; }

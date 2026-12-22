@@ -4,24 +4,26 @@ import zlib from "node:zlib";
 import { checkUrl, UnsafeUrlError } from "./net";
 
 export class FetchError extends Error {
-  constructor(readonly kind: "timeout" | "network_error" | "too_large" | "unsupported_content" | "unsafe_url", message: string) { super(message); }
+  constructor(readonly kind: "timeout" | "network_error" | "navigation_failed" | "too_large" | "unsupported_content" | "unsafe_url", message: string) { super(message); }
 }
+/** A dead name, a bad certificate or a redirect loop is the address's fault. The rest is the network's. */
+export const failureOf = (message: string) => (/ENOTFOUND|NAME_NOT_RESOLVED|CERT|certificate|self.signed|ERR_TOO_MANY_REDIRECTS|ERR_SSL|ERR_ABORTED|INVALID_URL/i.test(message) ? "navigation_failed" as const : "network_error" as const);
 export interface Fetched { status: number; headers: Record<string, string>; body: string; finalUrl: string }
-export interface FetchOptions { proxy: string; userAgent: string; allowHosts?: ReadonlySet<string>; timeoutMs?: number; maxBytes?: number; accept?: string; onHop?: (url: URL) => Promise<void> }
+export interface FetchOptions { proxy: string; userAgent: string; allowHosts?: ReadonlySet<string>; timeoutMs?: number; maxBytes?: number; accept?: string; onHop?: (url: URL) => Promise<void>; /** Sent to the first host only, never after a redirect to another one. */ headers?: Record<string, string>; /** For feeds: any kind of file. */ anyType?: boolean }
 
 /** Fetches a page through the egress proxy, checking the address again at every redirect. */
 export async function fetchPage(url: string, o: FetchOptions): Promise<Fetched> {
   const deadline = Date.now() + (o.timeoutMs ?? 20_000);
   const cookies = new Map<string, Map<string, string>>();
-  let current = safe(url, o);
+  let current = safe(url, o); const first = current.host;
   for (let hop = 0; hop < 8; hop++) {
     if (hop > 0) await o.onHop?.(current);
-    const r = await once(current, o, deadline, cookies);
+    const r = await once(current, hop > 0 && current.host !== first ? { ...o, headers: undefined } : o, deadline, cookies);
     const loc = r.headers.location;
     if (![301, 302, 303, 307, 308].includes(r.status) || !loc) return { ...r, finalUrl: current.href };
     current = safe(new URL(loc, current).href, o);
   }
-  throw new FetchError("network_error", "too many redirects");
+  throw new FetchError("navigation_failed", "too many redirects");
 }
 
 function safe(url: string, o: FetchOptions): URL {
@@ -32,19 +34,19 @@ function once(u: URL, o: FetchOptions, deadline: number, cookies: Map<string, Ma
   const max = o.maxBytes ?? 8_000_000, left = deadline - Date.now(), proxy = new URL(o.proxy);
   const jar = cookies.get(u.host);
   const headers = {
-    host: u.host, "user-agent": o.userAgent, accept: o.accept ?? "text/html,application/xhtml+xml;q=0.9", "accept-language": "en-AU,en;q=0.9", "accept-encoding": "gzip, deflate, br", connection: "close",
+    host: u.host, "user-agent": o.userAgent, accept: o.accept ?? "text/html,application/xhtml+xml;q=0.9", "accept-language": "en-AU,en;q=0.9", "accept-encoding": "gzip, deflate, br", connection: "close", ...o.headers,
     ...(jar?.size ? { cookie: [...jar].map(([k, v]) => `${k}=${v}`).join("; ") } : {}),
   };
   return new Promise((resolve, reject) => {
     if (left <= 0) return reject(new FetchError("timeout", "took too long"));
     const open: { destroy(): void }[] = [];
     const timer = setTimeout(() => fail(new FetchError("timeout", "took too long")), left);
-    const fail = (e: Error) => { clearTimeout(timer); for (const x of open) x.destroy(); reject(e instanceof FetchError ? e : new FetchError("network_error", e.message)); };
+    const fail = (e: Error) => { clearTimeout(timer); for (const x of open) x.destroy(); reject(e instanceof FetchError ? e : new FetchError(failureOf(e.message), e.message)); };
     const onResponse = (res: http.IncomingMessage) => {
       if (res.headers["x-egress"]) return fail(new FetchError(res.headers["x-egress"] === "unsafe" ? "unsafe_url" : "network_error", "address refused"));
       const type = String(res.headers["content-type"] ?? "text/html");
-      if (res.statusCode === 200 && !/(html|xml|text\/plain|json)/i.test(type)) return fail(new FetchError("unsupported_content", type));
-      const enc = res.headers["content-encoding"];
+      if (res.statusCode === 200 && !o.anyType && !/(html|xml|text\/plain|json)/i.test(type)) return fail(new FetchError("unsupported_content", type));
+      const enc = res.headers["content-encoding"] ?? (o.anyType && (/gzip/i.test(type) || u.pathname.endsWith(".gz")) ? "gzip" : undefined);
       const stream = enc === "br" ? res.pipe(zlib.createBrotliDecompress()) : enc === "gzip" || enc === "deflate" ? res.pipe(zlib.createUnzip()) : res;
       const chunks: Buffer[] = []; let n = 0;
       // Counted after decompression, so a small file that expands enormously is stopped too.
