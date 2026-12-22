@@ -3,8 +3,8 @@ import http from "node:http";
 import net from "node:net";
 import type { AddressInfo } from "node:net";
 
-/** Two made-up shops, served only to the end-to-end tests. They stand in for the internet, not for the extractor. */
-export const SHOPS = ["fixture-tools.com.au", "fixture-hardware.com.au"];
+/** Three made-up shops, served only to the end-to-end tests. They stand in for the internet, not for the extractor. */
+export const SHOPS = ["fixture-tools.com.au", "fixture-hardware.com.au", "fixture-lamps.com.au"];
 const prices: Record<string, number> = { "fixture-tools.com.au": 24900, "fixture-hardware.com.au": 26900 };
 const money = (c: number) => (c / 100).toFixed(2);
 const product = (host: string) => {
@@ -13,11 +13,18 @@ const product = (host: string) => {
   <body><main><h1>${name}</h1><p>Model DHP486Z</p><div class="price">$${p}</div><button>Add to cart</button></main><aside><h2>You may also like</h2><div class="price">$19.00</div></aside></body></html>`;
 };
 
+/** Products in one template, whose price has an unusual name. */
+const lamp = (n: number) => { const p = money(4900 + n * 1000), name = `Acme Lamp LX${n}00`; return `<!doctype html><html lang="en-AU"><head><title>${name}</title><script type="application/ld+json">${JSON.stringify({ "@type": "Product", name, sku: `LX${n}00`, offers: { "@type": "Offer", price: p, priceCurrency: "AUD" } })}</script></head><body style="font-family:sans-serif;margin:40px"><main><h1 class="lamp-name">${name}</h1><div class="lamp-box"><span class="lamp-amount" style="font-size:36px">$${p}</span></div><button>Add to cart</button></main></body></html>`; };
+/** Two prices with nothing to say which one is right. */
+const unclear = `<!doctype html><html lang="en-AU"><head><title>Acme Desk Lamp DL9</title></head><body style="font-family:sans-serif;margin:0"><main><h1 style="position:absolute;left:40px;top:40px;margin:0">Acme Desk Lamp DL9</h1><p class="alpha" style="position:absolute;left:40px;top:120px;margin:0;font-size:36px">$249</p><p class="beta" style="position:absolute;left:40px;top:220px;margin:0;font-size:36px">$279</p><button style="position:absolute;left:40px;top:320px;width:200px;height:50px">Add to cart</button></main></body></html>`;
+
 export async function startShops(tls: { key: Buffer; cert: Buffer }, controlPort: number) {
   const shop = https.createServer(tls, (q, r) => {
     const host = (q.headers.host ?? "").split(":")[0]!, send = (s: number, b: string, t = "text/html") => { r.writeHead(s, { "content-type": t }); r.end(b); };
     if (q.url === "/robots.txt") return send(200, "User-agent: *\nDisallow: /private/", "text/plain");
     if (q.url === "/drill") return send(200, product(host));
+    const n = /^\/products\/(\d)$/.exec(q.url ?? "")?.[1]; if (n) return send(200, lamp(Number(n)));
+    if (q.url === "/unclear") return send(200, unclear);
     if (q.url === "/challenge") return send(403, `<html><head><title>Just a moment...</title></head><body><div id="challenge-stage"></div></body></html>`);
     return send(404, "<html><head><title>Not found</title></head><body>Not found</body></html>");
   }).listen(0, "127.0.0.1");

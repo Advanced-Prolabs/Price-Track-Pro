@@ -11,10 +11,13 @@ try { await (await chromium.launch({ chromiumSandbox: sandbox })).close(); } cat
 const token = process.env.EXTRACTOR_TOKEN ?? "";
 const service = new ExtractionService({
   contactUrl: process.env.BOT_INFO_URL ?? "https://example.com/bot", browserSlots: Number(process.env.BROWSER_SLOTS ?? 2),
+  browser: { maxMb: Number(process.env.BROWSER_MAX_MB ?? 1400) },
   sandbox, upstream: process.env.EGRESS_UPSTREAM_PROXY ? new URL(process.env.EGRESS_UPSTREAM_PROXY) : null,
 });
 await service.start();
 const server = createServer(service, token);
 const port = Number(process.env.PORT ?? 8080);
 server.listen(port, () => console.log(JSON.stringify({ level: "info", msg: "extractor ready", port })));
+// The host starts a fresh copy when this one can no longer start browsers.
+setInterval(() => { if (service.healthy) return; console.error(JSON.stringify({ level: "error", msg: "browsers keep failing to start, restarting" })); process.exit(1); }, 15_000).unref();
 for (const s of ["SIGTERM", "SIGINT"] as const) process.on(s, () => { server.close(); void service.stop().then(() => process.exit(0)); });

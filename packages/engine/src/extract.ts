@@ -2,7 +2,7 @@ import * as cheerio from "cheerio";
 import { assessAccess } from "./access";
 import { adapterFor, runSelectors, type RetailerAdapter } from "./adapters";
 import { decidePrice, THRESHOLDS, type Weights } from "./consensus";
-import { prepareDom, readDom, readRendered } from "./dom";
+import { joinCents, prepareDom, readDom, readRendered } from "./dom";
 import { embeddedJson, readEmbedded } from "./embedded";
 import { coloursOf, capacitiesOf, emptyIdentity, mergeIdentity, modelFromTitle } from "./identity";
 import { discountPct } from "./money";
@@ -21,9 +21,12 @@ export function emptyResult(url: string, status: ObservationStatus, reason: Fail
   return {
     status, reason, method: null, adapterId: a.id, adapterVersion: a.version, url, finalUrl: url, product: emptyIdentity(), variants: [], variantKey: null,
     amountCents: null, currency: null, originalCents: null, discountPct: null, memberCents: null, deliveryCents: null, seller: null, stock: "unknown",
-    confidence: { score: 0, signals: [], agreement: 0, penalties: [] }, candidates: [], notes: [], durationMs: 0, ...extra,
+    confidence: { score: 0, signals: [], agreement: 0, penalties: [] }, candidates: [], notes: [], selectors: { tried: 0, matched: 0 }, durationMs: 0, ...extra,
   };
 }
+
+/** A request path with its changing parts replaced, so that one name fits every product. */
+export const labelOf = (url: string) => new URL(url).pathname.split("/").map((s) => (/\d/.test(s) && !/^v\d+$/.test(s)) || s.length > 24 ? "*" : s).join("/").slice(0, 80);
 
 /** Only an Australian site that never names another currency may be read as AUD. */
 function siteCurrency(page: PageSnapshot, seen: PriceCandidate[]): Currency | null {
@@ -49,7 +52,10 @@ export function extractFromPage(page: PageSnapshot, opts: ExtractOptions = {}): 
   const $ = cheerio.load(page.html);
   const ld = readJsonLd($, opts.now), micro = readMicrodata($), meta = readMeta($);
   const blobs = embeddedJson($);
-  const adapterHits = runSelectors($, adapter);
+  const network0 = page.networkJson.map((n) => ({ label: labelOf(n.url), body: n.body }));
+  joinCents($);
+  const hits = runSelectors($, adapter, [...blobs, ...network0]), adapterHits = hits.candidates;
+  for (const css of adapter.config?.ignore ?? []) $(css).not("script,html,head,body,main").remove();
   prepareDom($);
   const dom = readDom($);
   const rendered = readRendered(page.rendered);
@@ -57,7 +63,7 @@ export function extractFromPage(page: PageSnapshot, opts: ExtractOptions = {}): 
   let product = [ld, micro, meta].reduce((id, s) => mergeIdentity(id, s.identity), emptyIdentity());
   if (dom.heading) product = mergeIdentity(product, { name: dom.heading });
   const embedded = readEmbedded(blobs, product, "embedded");
-  const network = readEmbedded(page.networkJson.map((n) => ({ label: new URL(n.url).pathname.slice(0, 60), body: n.body })), product, "network");
+  const network = readEmbedded(network0, product, "network");
   for (const id of [embedded.identity, network.identity]) if (id) product = mergeIdentity(product, id);
   product.model ??= modelFromTitle(product.name);
   product.colour ??= coloursOf(product)[0] ?? null;
@@ -95,16 +101,18 @@ export function extractFromPage(page: PageSnapshot, opts: ExtractOptions = {}): 
   }
   if (variantProblem === "variant_not_found") return done("extraction_failed", variantProblem, { product, variants, notes: [...notes, `variant ${wanted} is not on the page`] });
 
-  const currency = siteCurrency(page, candidates);
+  const currency = siteCurrency(page, candidates) ?? (candidates.some((x) => x.currency) ? null : adapter.config?.currency ?? null);
   const c = decidePrice(candidates, currency, opts.weights);
   notes.push(...c.notes);
   const variantStock = variantKey ? variants.find((v) => v.key === variantKey)?.stock : undefined;
-  const stock = [variantStock, ld.stock, micro.stock, meta.stock, dom.stock].find((s) => s && s !== "unknown") ?? "unknown";
+  const stated = [variantStock, ld.stock, micro.stock, meta.stock].find((s) => s && s !== "unknown");
+  // Some stores label a product as sold out in their data while the page still sells it. Then we don't know, and say so.
+  const stock = stated === "out_of_stock" && !variantStock && dom.sells ? "unknown" : stated ?? dom.stock;
   const cents = (kind: PriceCandidate["kind"]) => candidates.filter((x) => x.kind === kind).map((x) => x.amountCents);
   const kept = candidates.filter((x) => x.kind !== "related").slice(0, 40);
   const common: Partial<ExtractionResult> = {
     product, variants, variantKey, stock, confidence: c.confidence, candidates: kept,
-    deliveryCents: ld.deliveryCents ?? cents("delivery")[0] ?? null, notes,
+    deliveryCents: ld.deliveryCents ?? cents("delivery")[0] ?? null, notes, selectors: { tried: hits.tried, matched: hits.matched },
   };
   if (c.amountCents === null) {
     if (c.ambiguous) return done("unverified", "ambiguous_price", common);

@@ -7,7 +7,7 @@ import type { ConfidenceBreakdown, Currency, PriceCandidate, SignalSource } from
 type Group = "api" | "structured" | "adapter" | "visible" | "embedded";
 const GROUP: Record<SignalSource, Group> = {
   api: "api", json_ld: "structured", microdata: "structured", meta: "structured", adapter: "adapter",
-  dom: "visible", rendered: "visible", embedded: "embedded", network: "embedded",
+  dom: "visible", rendered: "visible", embedded: "embedded", network: "embedded", human: "api",
 };
 export interface Weights { api: number; structured: number; adapter: number; adapterUnvalidated: number; visible: number; embedded: number; agreement: number; conflict: number }
 export const DEFAULT_WEIGHTS: Weights = { api: 100, structured: 25, adapter: 25, adapterUnvalidated: 10, visible: 20, embedded: 15, agreement: 15, conflict: 30 };

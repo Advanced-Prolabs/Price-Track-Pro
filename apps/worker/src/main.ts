@@ -3,6 +3,8 @@ import http from "node:http";
 import pg from "pg";
 import { emptyResult } from "@ptp/engine";
 import { runJob, type Extraction, type Extractor, type Job } from "./jobs";
+import type { Replayer } from "./intelligence";
+import { relayOperator, type OperatorBrowser } from "./operator";
 import { dispatch, providersFromEnv } from "./notify";
 import { databaseSsl } from "./ssl";
 
@@ -20,12 +22,16 @@ const slots = Number(process.env.WORKER_SLOTS ?? 4), id = `${process.env.HOSTNAM
 const providers = providersFromEnv(process.env);
 let stopping = false, running = 0, done = 0, lastOk = Date.now();
 
+/** Asks the price reader. An expected refusal arrives as a short code, such as session_over. */
+async function reader<T>(path: string, body: object | null, timeout = 110_000): Promise<T> {
+  const r = await fetch(`${extractorUrl}${path}`, { method: body ? "POST" : "GET", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(timeout) });
+  if (!r.ok) throw new Error(r.status === 409 ? ((await r.json()) as { error: string }).error : `extractor HTTP ${r.status}`);
+  return (await r.json()) as T;
+}
+const replay: Replayer = (q) => reader("/v1/replay", q);
+const operator: OperatorBrowser = { open: (q) => reader("/v1/session/open", q, 75_000), act: (q) => reader("/v1/session/act", q, 60_000), close: async (id) => { await reader("/v1/session/close", { id }, 15_000); } };
 const extract: Extractor = async (req) => {
-  try {
-    const r = await fetch(`${extractorUrl}/v1/extract`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(req), signal: AbortSignal.timeout(110_000) });
-    if (!r.ok) throw new Error(`extractor HTTP ${r.status}`);
-    return (await r.json()) as Extraction;
-  } catch (e) { log("warn", "extractor unavailable", { error: (e as Error).message }); return { result: emptyResult(req.url, "extraction_failed", "server_error", { notes: ["extraction service unavailable"] }), httpStatus: null, retryAfterSeconds: null }; }
+  try { return await reader<Extraction>("/v1/extract", req); } catch (e) { log("warn", "extractor unavailable", { error: (e as Error).message }); return { result: emptyResult(req.url, "extraction_failed", "server_error", { notes: ["extraction service unavailable"] }), httpStatus: null, retryAfterSeconds: null }; }
 };
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -36,7 +42,7 @@ async function slot() {
     if (!job) { await pause(1000 + Math.random() * 500); continue; }
     running++;
     const t = Date.now();
-    try { await runJob(db, job, extract); log("info", "job finished", { job: job.id, kind: job.kind, ms: Date.now() - t }); } catch (e) { log("error", "job failed", { job: job.id, error: (e as Error).message }); } finally { running--; done++; }
+    try { await runJob(db, job, extract, undefined, replay); log("info", "job finished", { job: job.id, kind: job.kind, ms: Date.now() - t }); } catch (e) { log("error", "job failed", { job: job.id, error: (e as Error).message }); } finally { running--; done++; }
   }
 }
 /** Repeats a task without overlapping itself. One worker at a time holds the named lock. */
@@ -66,9 +72,13 @@ if (!providers.email) log("warn", "email is off: set EMAIL_FROM with RESEND_API_
 if (!providers.sms) log("warn", "SMS is off: set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_SENDER");
 for (let i = 0; i < slots; i++) void slot();
 void every(15_000, "heartbeat", beat, false);
-void every(30_000, "schedule", async (c) => { await c.query(`select private.recover_jobs()`); const n = (await c.query(`select private.enqueue_due_checks(500) as n`)).rows[0].n; if (n) log("info", "checks queued", { n }); });
+void every(30_000, "schedule", async (c) => { await c.query(`select private.recover_jobs()`); await c.query(`select private.recover_browser()`); const n = (await c.query(`select private.enqueue_due_checks(500) as n`)).rows[0].n; if (n) log("info", "checks queued", { n }); });
+void every(800, "operator", async (c) => { if (!(await relayOperator(c, operator))) await pause(1200); });
+void every(30_000, "reader", async (c) => { const { startedAt, ...stats } = await reader<{ startedAt: string }>("/v1/stats", null, 10_000);
+  await c.query(`insert into browser_workers (reader_id, started_at, stats) values ($1, $2, $3) on conflict (reader_id) do update set last_seen_at = now(), stats = excluded.stats`, [startedAt, startedAt, JSON.stringify(stats)]); });
 void every(3_000, "notify", () => dispatch(db, { ...providers, appUrl }), false);
 void every(3_600_000, "maintenance", async (c) => { await c.query(`select private.daily_maintenance()`); await c.query(`select private.apply_retention()`);
   // Present once the billing migration is installed.
   if ((await c.query(`select to_regprocedure('private.billing_maintenance()') is not null as ok`)).rows[0].ok) await c.query(`select private.billing_maintenance()`);
+  await c.query(`select private.browser_maintenance()`);
   await c.query(`delete from worker_heartbeats where last_seen_at < now() - interval '7 days'`); });
