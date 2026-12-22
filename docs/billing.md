@@ -37,7 +37,7 @@ Products, prices, the GST rate, coupons and the card-update page are created by 
 - **Prices:** a new price applies to new subscribers. Existing subscribers keep the price they agreed to. Raising it for them is not built, and would need notice and consent.
 - **Refunds** go through `refundInvoice` in `apps/web/src/lib/billing/admin.ts`, which issues a Stripe credit note. The invoice changes to refunded only when Stripe says so.
 - **Needs a person:** a second payment for one account, or a payment for a deleted account, is cancelled at once and put in the support queue for a refund. Card disputes go there too.
-- **Renewal reminders** come from `private.billing_maintenance()`, `renewal_reminder_days` (7) before each renewal. The tracker must call it in its maintenance round.
+- **Renewal reminders** come from `private.billing_maintenance()`, `renewal_reminder_days` (7) before each renewal. The tracker runs it every hour.
 
 ## Tests
 
