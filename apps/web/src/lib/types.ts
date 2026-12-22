@@ -2,8 +2,8 @@ export interface Plan {
   id: string; code: string; name: string; description: string; price_cents: number; currency: string; gst_inclusive: boolean; billing_interval: "month" | "year"; max_products: number;
   max_listings_per_product: number; min_interval_minutes: number; sms_per_month: number; history_days: number; features: string[]; is_trial: boolean; sort_order: number;
 }
-export interface Entitlement { source: "trial" | "subscription"; ends_at: string; plan: Plan; products_used: number; sms_used: number }
-export interface Profile { id: string; display_name: string | null; timezone: string; phone_e164: string | null; phone_verified_at: string | null; status: "active" | "suspended" | "closing" }
+export interface Entitlement { source: "owner" | "trial" | "subscription"; ends_at: string; plan: Plan; products_used: number; sms_used: number }
+export interface Profile { id: string; display_name: string | null; timezone: string; phone_e164: string | null; phone_verified_at: string | null; access_ends_at?: string | null; status: "active" | "suspended" | "closing" }
 export interface Listing {
   id: string; url: string; variant_label: string | null; title: string | null; product_id: string | null; match_status: string; match_confidence: number; match_basis: string | null; current_cents: number | null; previous_cents: number | null;
   original_cents: number | null; discount_pct: number | null; low_cents: number | null; low_at: string | null; high_cents: number | null; stock: string; last_confirmed_at: string | null; last_checked_at: string | null; first_confirmed_at: string | null;

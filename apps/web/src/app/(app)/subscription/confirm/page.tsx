@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { changePlan, subscribe } from "@/actions/billing";
 import { ActionForm, Submit } from "@/components/client";
 import { Button, ButtonLink, Card, Notice, PageHead } from "@/components/ui";
@@ -15,7 +15,7 @@ const Row = ({ name, children }: { name: string; children: React.ReactNode }) =>
 export default async function Confirm({ searchParams }: { searchParams: Promise<{ plan?: string; coupon?: string }> }) {
   const { db, user, entitlement: e } = await requireUser(), q = await searchParams, pay = payments(), code = q.coupon?.trim();
   const [gst, open, { data: plan }, { data: paid }] = await Promise.all([gstRegistered(db), salesOpen(), db.from("subscription_plans").select(PLAN_FIELDS).eq("code", q.plan ?? "").eq("is_trial", false).maybeSingle<PlanTerms>(), db.from("subscriptions").select(PAID_FIELDS).eq("user_id", user.id).eq("source", "provider").in("status", ["active", "past_due"]).maybeSingle<PaidPlan>()]);
-  if (!plan) notFound();
+  if (!plan) notFound(); if (e?.source === "owner" && !paid) redirect("/subscription");
   let problem = pay && (paid || open) ? null : billingMessage("billing_closed"), change: ChangePreview | null = null, coupon: CouponTerms | null = null, couponProblem: string | null = null;
   if (pay && paid) try { change = await pay.previewChange(paid.provider_subscription_id, plan); } catch (err) { if (!(err instanceof BillingError)) console.error("billing preview", err); problem = billingMessage(err instanceof BillingError ? err.code : ""); }
   else if (code) { const r = await db.rpc("check_coupon", { p_code: code }); coupon = r.data as CouponTerms | null; if (!coupon) couponProblem = billingMessage(r.error?.message ?? "coupon_not_valid"); }

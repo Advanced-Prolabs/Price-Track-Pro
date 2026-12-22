@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { makeAdmin, makeListing, makeUser, watch } from "../../../tests/db/helpers";
 import { db, link, mail, signIn, totp } from "./support";
 
-const PAGES = ["", "/customers", "/customers/support", "/subscriptions", "/billing", "/products", "/retailers", "/extraction", "/extraction/prices", "/extraction/matches", "/jobs", "/notifications", "/history", "/health", "/security", "/configuration", "/legal"];
+const PAGES = ["", "/customers", "/customers/support", "/subscriptions", "/billing", "/products", "/retailers", "/extraction", "/extraction/errors", "/extraction/prices", "/extraction/matches", "/jobs", "/notifications", "/history", "/health", "/logs", "/logs/sign-ins", "/logs/changes", "/logs/database", "/logs/releases", "/search?q=kettle", "/security", "/configuration", "/legal"];
 type Admin = Awaited<ReturnType<typeof makeAdmin>>; let owner: Admin, support: Admin;
 async function enter(page: Page, a: Admin) {
   await signIn(page, a.email); await expect(page).toHaveURL(/\/mfa/); await page.getByLabel("Code").fill(totp(a.secret, Date.now() + 30_000)); await page.getByRole("button", { name: "Continue" }).click(); await expect(page).toHaveURL(/\/dashboard$/); await page.goto("/admin"); await expect(page.getByRole("heading", { level: 1, name: "Admin overview" })).toBeVisible();
@@ -52,6 +52,37 @@ test("the owner reviews a price, limits a store, edits a plan and finds it all i
   await page.goto("/admin/security?area=price"); await expect(page.getByRole("cell", { name: /Price reject/ }).first()).toBeVisible(); await page.goto("/admin/security?area=retailer"); await page.locator("details").filter({ hasText: /Min delay seconds: 10 to 20/ }).first().locator("summary").click(); await expect(page.getByText(/Min delay seconds: 10 to 20/).first()).toBeVisible();
   const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download CSV" }).click()]); expect(file.suggestedFilename()).toMatch(/^audit-log-.*\.csv$/);
   await db.query(`update retailer_access_policies set min_delay_seconds = 10 where retailer_id = $1`, [l.retailerId]);
+});
+test("the owner locks an account, forces a new password and two-step sign-in, sets an end date and deletes it", async ({ page, browser }) => {
+  const c = await makeUser({ plan: "pro" }); await watch(c.id, [(await makeListing()).listingId]); await enter(page, owner); await page.goto(`/admin/customers/${c.id}`);
+  const own = await browser.newContext({ baseURL: "http://127.0.0.1:3000" }), p2 = await own.newPage();
+  await act(page, "Lock account", "Lock"); await done(page, "Account locked."); await signIn(p2, c.email); await expect(p2.getByRole("alert").first()).toBeVisible(); await expect(p2).toHaveURL(/login/);
+  await act(page, "Unlock account", "Unlock"); await done(page, "Account unlocked."); await act(page, "Require a new password", "Require it"); await done(page, "They will choose a new password"); await act(page, "Require two-step sign-in", "Require it"); await done(page, "Two-step sign-in is now required.");
+  await signIn(p2, c.email); await expect(p2).toHaveURL(/\/reset/); await p2.getByLabel("New password").fill("another-horse-10"); await p2.getByRole("button", { name: /password/i }).click();
+  await expect(p2).toHaveURL(/\/two-step/); await p2.goto("/products"); await expect(p2).toHaveURL(/\/two-step/); await expect(p2.getByRole("heading", { name: "Set up two-step sign-in" })).toBeVisible(); if (process.env.SHOTS) await p2.screenshot({ path: `${process.env.SHOTS}/two-step.png`, fullPage: true });
+  await page.reload(); await act(page, "Make two-step optional", "Make optional"); await done(page, "Two-step sign-in is optional again."); await p2.goto("/dashboard"); await expect(p2).toHaveURL(/\/dashboard/);
+  await act(page, "Set an end date", "Save", { "Last day": new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10) }); await done(page, "End date saved."); await expect(page.getByText("No end date", { exact: true })).toHaveCount(0);
+  await db.query(`update profiles set access_ends_at = now() - interval '1 minute' where id = $1`, [c.id]); await p2.goto("/dashboard"); await expect(p2.getByText(/Your access ended on/)).toBeVisible();
+  await act(page, "Change name", "Save", { Name: "Robin Renamed" }); await done(page, "Name saved."); await expect(page.getByRole("heading", { level: 1, name: "Robin Renamed" })).toBeVisible();
+  await act(page, "Pause", "Pause tracking"); await done(page, "Tracking paused.");
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/access.png`, fullPage: true });
+  await act(page, "Delete account", "Delete for good", { "Type their email address to confirm": "wrong@example.test" }); await expect(page.getByRole("main").getByRole("alert").filter({ hasText: "isn't the email address" })).toBeVisible();
+  await page.getByLabel("Type their email address to confirm").fill(c.email); await page.getByRole("button", { name: "Delete for good" }).click(); await expect(page.getByText("The account was deleted.")).toBeVisible(); await own.close();
+});
+test("the owner uses the app free, with no plan or limits", async ({ page }) => {
+  const a = await makeAdmin("super_admin"); await enter(page, a); await page.goto("/subscription"); await expect(page.getByText("you use everything free, with no plan and no limits")).toBeVisible(); await expect(page.getByRole("link", { name: /^Choose/ })).toHaveCount(0); await expect(page.getByText(/online payment/i)).toHaveCount(0);
+  await page.goto("/subscription/confirm?plan=basic"); await expect(page).toHaveURL(/\/subscription$/); await page.goto("/products"); await expect(page.getByText("0 active, with no limit.")).toBeVisible(); await expect(page.getByText("Owner, no limits").first()).toBeVisible(); await expect(page.getByText(/don't have an active plan/)).toHaveCount(0);
+  if (process.env.SHOTS) { await page.goto("/subscription"); await page.screenshot({ path: `${process.env.SHOTS}/owner-plan.png`, fullPage: true }); }
+});
+test("the owner searches, switches trials off and on, and reads the logs", async ({ page }) => {
+  const name = `Findable ${Date.now()}`, broken = `Broken ${Math.random().toString(36).replace(/[^a-z]/g, "")}`, l = await makeListing({ name, retailer: "Bing Lee" }); await db.query(`insert into monitoring_jobs (kind, listing_id, retailer_id, status, attempts, last_error, finished_at) values ('monitor', $1, $2, 'dead', 3, 'no_price', now())`, [l.listingId, l.retailerId]);
+  await db.query(`insert into app_logs (source, level, message, place) values ('website', 'error', $1, 'GET /products')`, [broken]); await enter(page, owner);
+  await page.keyboard.press("/"); await expect(page.getByLabel("Search everything")).toBeFocused(); await page.keyboard.type(name); await page.keyboard.press("Enter"); await expect(page.getByRole("link", { name })).toBeVisible();
+  await page.goto("/admin"); await expect(page.getByRole("heading", { name: "App status" })).toBeVisible(); const row = page.locator("div").filter({ hasText: /^New free trials: O/ }).last(); await expect(row).toBeVisible();
+  const box = page.locator("div.flex-wrap").filter({ hasText: "New free trials:" }).last(); await act(page, "Turn off", "Turn off", {}, box); await done(page, /./); await expect(page.getByText("New free trials: Off")).toBeVisible(); await act(page, "Turn on", "Turn on", {}, box); await expect(page.getByText("New free trials: On")).toBeVisible();
+  await page.goto("/admin/logs?q=Broken"); await expect(page.getByText(broken)).toBeVisible(); await page.goto("/admin/logs/sign-ins"); await expect(page.getByRole("cell", { name: "Signed in" }).first()).toBeVisible();
+  await page.goto("/admin/logs/changes?table=system_settings"); await expect(page.getByText(/Changed: System settings/).first()).toBeVisible(); await expect(page.getByText("trials_enabled").first()).toBeVisible();
+  await page.goto("/admin/extraction/errors"); const failed = page.getByRole("row").filter({ hasText: name }); await expect(failed.getByText(/No price/)).toBeVisible(); await act(page, "Check again", "Queue check", {}, failed); await done(page, "New check queued.");
 });
 test("the owner refunds an invoice, cancels a plan, and prices and coupons reach the payment provider", async ({ page, browser }) => {
   const c = await makeUser({ trial: true }), own = await browser.newContext({ baseURL: "http://127.0.0.1:3000" }), shop = await own.newPage(); await signIn(shop, c.email); await expect(shop).toHaveURL(/dashboard/);
