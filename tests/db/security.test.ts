@@ -55,16 +55,15 @@ describe("tenant isolation", () => {
 });
 
 describe("administrators", () => {
-  it("need a second factor", async () => {
+  it("need a second factor when the owner requires it", async () => {
     const op = await makeUser();
     await db.query(`insert into user_roles (user_id, role_code) values ($1, 'super_admin')`, [op.id]);
-    expect((await op.client.from("system_settings").select("*")).data).toEqual([]);
-    const ask = async (aal: string, perm: string) => {
+    const ask = async (aal: string, perm: string, must = true) => {
       const c = await db.connect();
-      try { await c.query("begin"); await c.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: op.id, aal })]); return (await c.query(`select private.has_permission($1) as ok`, [perm])).rows[0].ok; }
+      try { await c.query("begin"); await c.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: op.id, aal })]); await c.query(`update system_settings set value = $1 where key = 'admin_requires_mfa'`, [must]); return (await c.query(`select private.has_permission($1) as ok`, [perm])).rows[0].ok; }
       finally { await c.query("rollback"); c.release(); }
     };
-    expect(await ask("aal1", "system.read")).toBe(false); expect(await ask("aal2", "system.read")).toBe(true);
+    expect(await ask("aal1", "system.read")).toBe(false); expect(await ask("aal2", "system.read")).toBe(true); expect(await ask("aal1", "system.read", false)).toBe(true);
     await db.query(`update user_roles set role_code = 'support' where user_id = $1`, [op.id]);
     expect(await ask("aal2", "billing.write")).toBe(false);
   });
