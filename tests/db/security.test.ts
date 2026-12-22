@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { admin, anon, db, makeListing, makeUser, watch } from "./helpers";
+import { admin, anon, db, makeListing, makeUser, watch, totp } from "./helpers";
 
 type U = Awaited<ReturnType<typeof makeUser>>;
 let alice: U, bob: U, monitor: string, listing: Awaited<ReturnType<typeof makeListing>>;
@@ -49,7 +49,8 @@ describe("tenant isolation", () => {
   });
   it("exposes no internal function", async () => {
     const { rows } = await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = pronamespace where nspname in ('public','private') and prosecdef and has_function_privilege('anon', p.oid, 'execute')`);
-    expect(rows.map((r) => r.proname)).toEqual(["current_legal_versions"]);
+    // check_request runs before every API call, so signed-out visitors need it. It returns nothing and its schema is not exposed.
+    expect(rows.map((r) => r.proname).sort()).toEqual(["check_request", "current_legal_versions"]);
   });
 });
 
@@ -72,5 +73,16 @@ describe("administrators", () => {
     await expect(db.query(`update administrator_audit_logs set action = 'x'`)).rejects.toThrow(/cannot be changed/);
     await expect(db.query(`delete from administrator_audit_logs`)).rejects.toThrow(/cannot be changed/);
     expect((await admin.from("administrator_audit_logs").delete().gt("id", 0)).error).toBeTruthy();
+  });
+});
+
+describe("two-step sign-in", () => {
+  it("is enforced by the API itself, not only by the website", async () => {
+    const u = await makeUser({ trial: true }); expect((await u.client.from("profiles").select("id")).data).toHaveLength(1);
+    const f = (await u.client.auth.mfa.enroll({ factorType: "totp" })).data!; expect((await u.client.from("profiles").select("id")).data).toHaveLength(1);
+    const done = await u.client.auth.mfa.challengeAndVerify({ factorId: f.id, code: totp(f.totp!.secret) }); expect(done.error).toBeNull();
+    expect((await u.client.from("profiles").select("id")).data).toHaveLength(1);
+    const thief = anon(); await thief.auth.signInWithPassword({ email: u.email, password: "correct-horse-9" });
+    expect((await thief.from("profiles").select("id")).error?.message).toBe("second_step_required"); expect((await thief.rpc("export_my_data")).error?.message).toBe("second_step_required"); expect((await thief.rpc("delete_my_account")).error?.message).toBe("second_step_required");
   });
 });

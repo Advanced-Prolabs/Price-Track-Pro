@@ -1,18 +1,21 @@
 "use client";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { money } from "@/lib/format";
 
 export interface Point { listing_id: string; retailer: string; day: string; close_cents: number }
 // Fixed order, checked for colour-blind separation on white. A store keeps its colour when others are hidden.
 const COLOURS = ["#257de0", "#f47230", "#00b894", "#f2a600"];
-const W = 760, H = 300, L = 62, R = 16, T = 14, B = 30;
+const H = 300, L = 62, R = 16, T = 14, B = 30;
 const t = (d: string) => Date.parse(d) / 864e5;
 const dayText = (d: number) => new Intl.DateTimeFormat("en-AU", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" }).format(new Date(d * 864e5));
 
 export function HistoryChart({ points, target }: { points: Point[]; target?: number | null }) {
   const [days, setDays] = useState(90);
   const [hover, setHover] = useState<number | null>(null);
-  const box = useRef<SVGSVGElement>(null);
+  const box = useRef<SVGSVGElement>(null), frame = useRef<HTMLDivElement>(null);
+  // Drawn at its real width, so the labels keep their size on a phone.
+  const [W, setW] = useState(760);
+  useEffect(() => { const el = frame.current; if (!el) return; const o = new ResizeObserver(([e]) => setW(Math.max(280, Math.round(e!.contentRect.width)))); o.observe(el); return () => o.disconnect(); }, []);
   const names = useMemo(() => [...new Map(points.map((p) => [p.listing_id, p.retailer])).entries()], [points]);
   const shown = names.slice(0, COLOURS.length);
   const today = Math.floor(Date.now() / 864e5) + 1;
@@ -37,10 +40,10 @@ export function HistoryChart({ points, target }: { points: Point[]; target?: num
   return (
     <figure>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <div role="group" aria-label="Time range" className="flex gap-1">{[7, 30, 90, 180, 365].map((n) => <button key={n} type="button" aria-pressed={days === n} onClick={() => setDays(n)} className={`min-h-9 rounded-md px-3 text-sm font-medium ${days === n ? "bg-brand text-white" : "text-muted hover:bg-brand-tint"}`}>{n === 365 ? "1 year" : `${n} days`}</button>)}</div>
+        <div role="group" aria-label="Time range" className="-mx-1 flex max-w-full gap-0.5 overflow-x-auto px-1 sm:gap-1">{[7, 30, 90, 180, 365].map((n) => <button key={n} type="button" aria-pressed={days === n} onClick={() => setDays(n)} className={`min-h-9 shrink-0 whitespace-nowrap rounded-md px-2 text-sm sm:px-3 font-medium ${days === n ? "bg-brand text-white" : "text-muted hover:bg-brand-tint"}`}>{n === 365 ? "1 year" : `${n} days`}</button>)}</div>
         {shown.length > 1 && <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm">{series.map((s) => <li key={s.id} className="flex items-center gap-1.5"><span aria-hidden className="h-0.5 w-4 rounded" style={{ background: s.colour }} />{s.name}</li>)}</ul>}
       </div>
-      <div className="relative">
+      <div ref={frame} className="relative">
         <svg ref={box} viewBox={`0 0 ${W} ${H}`} className="w-full touch-pan-y" role="img" aria-label={`Price history over ${days} days. The table below has every value.`} onPointerMove={(e) => move(e.clientX)} onPointerDown={(e) => move(e.clientX)} onPointerLeave={() => setHover(null)}>
           {ticks.map((v) => <g key={v}><line x1={L} x2={W - R} y1={Y(v)} y2={Y(v)} stroke="#d8e1de" /><text x={L - 8} y={Y(v) + 4} textAnchor="end" fontSize="12" fill="#52655f" className="num">{money(v, step >= 100 ? 0 : undefined)}</text></g>)}
           {[from, Math.round((from + today) / 2), today].map((d, i) => <text key={d} x={X(d)} y={H - 8} fontSize="12" fill="#52655f" textAnchor={(["start", "middle", "end"] as const)[i]}>{i === 2 ? "Today" : dayText(d)}</text>)}

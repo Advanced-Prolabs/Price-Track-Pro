@@ -1,0 +1,38 @@
+# Render blueprint for the two long-running services. The website runs on Vercel.
+services:
+  - type: pserv # Private: reachable only from other services in this account.
+    name: ptp-extractor
+    runtime: docker
+    region: singapore
+    plan: standard
+    dockerfilePath: ./apps/extractor/Dockerfile
+    dockerContext: .
+    autoDeployTrigger: checksPass
+    envVars:
+      - { key: PORT, value: "8080" }
+      - { key: BROWSER_SLOTS, value: "2" }
+      - { key: CHROMIUM_SANDBOX, value: "true" }
+      - { key: BOT_INFO_URL, sync: false }
+      - { key: EXTRACTOR_TOKEN, generateValue: true }
+  - type: web # Only /health answers. It needs a public port for Render's health check.
+    name: ptp-tracker
+    runtime: docker
+    region: singapore
+    plan: starter
+    dockerfilePath: ./apps/worker/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass
+    maxShutdownDelaySeconds: 130
+    envVars:
+      - key: EXTRACTOR_TOKEN
+        fromService: { type: pserv, name: ptp-extractor, envVarKey: EXTRACTOR_TOKEN }
+      - { key: EXTRACTOR_URL, value: "http://ptp-extractor:8080" }
+      - { key: APP_URL, sync: false }
+      - { key: DATABASE_URL, sync: false }
+      - { key: DATABASE_CA, sync: false }
+      - { key: EMAIL_FROM, sync: false }
+      - { key: RESEND_API_KEY, sync: false }
+      - { key: TWILIO_ACCOUNT_SID, sync: false }
+      - { key: TWILIO_AUTH_TOKEN, sync: false }
+      - { key: TWILIO_SENDER, sync: false }

@@ -1,4 +1,5 @@
 import "server-only";
+import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { supabase } from "./supabase/server";
@@ -7,12 +8,17 @@ import type { Entitlement, Profile } from "./types";
 /** Checks the session with the auth server, not just the cookie. */
 export const getUser = cache(async () => (await (await supabase()).auth.getUser()).data.user);
 
+/** Uses the auth server's record of the person and a verified token. The cookie alone could be edited. */
+export async function needsSecondStep(db: SupabaseClient, user: User): Promise<boolean> {
+  if (!user.factors?.some((f) => f.status === "verified")) return false;
+  return (await db.auth.getClaims()).data?.claims.aal !== "aal2";
+}
+
 export const requireUser = cache(async () => {
   const user = await getUser();
   if (!user) redirect("/login");
   const db = await supabase();
-  const { data: aal } = await db.auth.mfa.getAuthenticatorAssuranceLevel();
-  if (aal && aal.nextLevel === "aal2" && aal.currentLevel !== "aal2") redirect("/mfa");
+  if (await needsSecondStep(db, user)) redirect("/mfa");
   const [{ data: profile }, { data: entitlement }] = await Promise.all([db.from("profiles").select("*").eq("id", user.id).maybeSingle<Profile>(), db.rpc("my_entitlement")]);
   if (!profile) redirect("/login");
   return { user, profile, entitlement: entitlement as Entitlement | null, db };

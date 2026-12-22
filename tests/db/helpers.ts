@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHmac } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import pg from "pg";
 
@@ -39,4 +40,12 @@ export async function watch(userId: string, listingIds: string[], productId: str
   const m = await db.query(`insert into monitored_products (user_id, product_id, name, interval_minutes) values ($1, $2, 'Mine', $3) returning id`, [userId, productId, interval]);
   for (const l of listingIds) await db.query(`insert into monitored_listings (monitored_product_id, listing_id, start_cents) select $1, id, current_cents from product_listings where id = $2`, [m.rows[0].id, l]);
   return m.rows[0].id;
+}
+
+/** The code an authenticator app would show. */
+export function totp(secret: string, at = Date.now()) {
+  const bits = [...secret.replace(/=+$/, "").toUpperCase()].map((c) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0")).join("");
+  const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((b) => parseInt(b, 2))), t = Buffer.alloc(8); t.writeBigUInt64BE(BigInt(Math.floor(at / 30_000)));
+  const h = createHmac("sha1", key).update(t).digest(), o = h[19]! & 15;
+  return String((h.readUInt32BE(o) & 0x7fffffff) % 1_000_000).padStart(6, "0");
 }

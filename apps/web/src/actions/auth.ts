@@ -4,6 +4,7 @@ import type { FormState } from "@/components/client";
 import { APP_URL } from "@/lib/env";
 import { friendly } from "@/lib/format";
 import { safeNext } from "@/lib/next-path";
+import { needsSecondStep } from "@/lib/session";
 import { supabase } from "@/lib/supabase/server";
 
 const email = z.email("Enter a valid email address.").max(254).transform((v) => v.trim().toLowerCase());
@@ -25,13 +26,12 @@ export async function register(_: FormState, f: FormData): Promise<FormState> {
 }
 export async function login(_: FormState, f: FormData): Promise<FormState> {
   const db = await supabase();
-  const { error } = await db.auth.signInWithPassword({ email: String(f.get("email") ?? "").trim().toLowerCase(), password: String(f.get("password") ?? "") });
+  const { data, error } = await db.auth.signInWithPassword({ email: String(f.get("email") ?? "").trim().toLowerCase(), password: String(f.get("password") ?? "") });
   if (error?.code === "email_not_confirmed") return { message: "Confirm your email address first. The link is in the message we sent you." };
   if (error?.status === 429) return { message: "Too many tries. Wait a few minutes and try again." };
   if (error) return { message: "That email address and password don't match an account." };
-  const { data: aal } = await db.auth.mfa.getAuthenticatorAssuranceLevel();
   const next = safeNext(String(f.get("next") ?? ""));
-  return { ok: true, to: aal?.nextLevel === "aal2" && aal.currentLevel !== "aal2" ? `/mfa?next=${encodeURIComponent(next)}` : next };
+  return { ok: true, to: data.user && (await needsSecondStep(db, data.user)) ? `/mfa?next=${encodeURIComponent(next)}` : next };
 }
 export async function verifyMfa(_: FormState, f: FormData): Promise<FormState> {
   const db = await supabase();
@@ -49,6 +49,7 @@ export async function forgot(_: FormState, f: FormData): Promise<FormState> {
 export async function reset(_: FormState, f: FormData): Promise<FormState> {
   const p = password.safeParse(f.get("password")); if (!p.success) return bad(p.error);
   const { error } = await (await supabase()).auth.updateUser({ password: p.data });
+  if (error?.code === "insufficient_aal") return { ok: true, to: "/mfa?next=/reset" };
   if (error?.code === "same_password") return { message: "Choose a password you haven't used here before." };
   return error ? { message: "This link has expired. Ask for a new one." } : { ok: true, to: "/dashboard" };
 }
