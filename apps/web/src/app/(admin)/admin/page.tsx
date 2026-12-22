@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { saveSetting } from "@/actions/admin";
-import { Badge, PageHead } from "@/components/ui";
+import { Badge, ButtonLink, Notice, PageHead } from "@/components/ui";
 import { ago, money } from "@/lib/format";
 import { Columns } from "./_components/columns";
 import { A, Figures, Panel } from "./_components/parts";
@@ -20,7 +20,8 @@ export default async function Overview() {
   const todo = [open?.count ? { label: "Support requests waiting", value: count(open.count), href: "/admin/customers/support", warn: true } : null, ops?.held_open ? { label: "Prices to review", value: count(ops.held_open), href: "/admin/extraction/prices", warn: true } : null, ops?.matches_open ? { label: "Product matches to review", value: count(ops.matches_open), href: "/admin/extraction/matches", warn: true } : null,
     biz?.past_due ? { label: "Payments overdue", value: count(biz.past_due), href: "/admin/billing", warn: true } : null, sys && !workers ? { label: "Trackers running", value: "0", note: "Prices are not being checked", href: "/admin/health", warn: true } : null, sys?.scheduler.overdue ? { label: "Late price checks", value: count(sys.scheduler.overdue), href: "/admin/health", warn: true } : null,
     faults?.count ? { label: "App errors in 24 hours", value: count(faults.count), href: "/admin/logs?level=error", warn: true } : null, business?.is_placeholder ? { label: "Made-up business details", value: count(business.placeholders.length), note: "Replace before launch", href: "/admin/configuration", warn: true } : null].filter((x) => x !== null);
-  return <div className="space-y-8"><PageHead title="Admin overview" />
+  return <div className="space-y-8"><PageHead title="Admin overview">{a.can("security.write") && <ButtonLink href="/admin/customers/new" kind="secondary">Add user</ButtonLink>}</PageHead>
+    {!a.twoStep && <Notice tone="warn">Only a password protects your administrator account. We recommend two-step sign-in, so a stolen password isn&apos;t enough. <A href="/admin/sign-in">Turn it on</A></Notice>}
     <section aria-labelledby="todo"><h2 id="todo" className="mb-3 text-lg font-semibold">Needs attention</h2>{todo.length ? <Figures items={todo} /> : <p className="rounded-xl border border-line bg-card p-5 text-muted">Nothing is waiting in the areas your role covers.</p>}</section>
     {sys && switches && <Panel title="App status" note={<>Details are in <A href="/admin/health">System health</A>.</>}><ul className="mb-3 grid gap-x-6 gap-y-3 sm:grid-cols-2 xl:grid-cols-3">{services(sys, took).map((x) => <li key={x.name}><p className="flex items-center gap-2 font-medium">{x.name}<Badge tone={TONE[x.state]}>{LABEL[x.state]}</Badge></p><p className="text-sm text-muted">{x.text}</p></li>)}</ul>
       <div className="border-t border-line/70">{SWITCHES.map((k) => switches.data.find((x) => x.key === k)).filter((x) => x !== undefined).map((x) => <SettingRow key={x.key} s={x} write={a.can("system.write") || a.can({ monitoring_enabled: "operations.write", trials_enabled: "billing.write" }[x.key] ?? "system.write")} action={saveSetting} />)}</div></Panel>}

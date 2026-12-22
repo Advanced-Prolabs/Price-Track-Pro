@@ -28,6 +28,7 @@ const WRITES: [string, object, string[]][] = [
   ["admin_set_setting", { p_key: "payment_grace_days", p_value: 7, p_reason: why }, ["tech", "billing"]], ["admin_set_setting", { p_key: "max_concurrent_jobs", p_value: 10, p_reason: why }, ["tech", "ops"]], ["admin_set_flag", { p_key: "none", p_enabled: true, p_reason: why }, ["tech"]], ["admin_grant_role", { p_email: "nobody@example.test", p_role: "support", p_reason: why }, []], ["admin_revoke_role", { p_user: ID, p_role: "support", p_reason: why }, []],
   ["admin_publish_legal", { p_kind: "terms", p_version: "!", p_lawyer: "A Lawyer", p_reason: why }, ["tech"]], ["admin_save_incident", { p_id: ID, p: {}, p_reason: why }, ["tech"]], ["admin_record_backup_check", { p_note: "" }, ["tech"]], ["admin_save_business", { p: {}, p_reason: why }, ["tech"]],
   ...["new_password", "end_date", "trial_end", "rename"].map((a): [string, object, string[]] => ["admin_account_access", { p_user: ID, p_action: a, p_value: "", p_reason: why }, ["support"]]), ...["lock", "unlock", "require_two_step", "stop_requiring_two_step", "confirm_email", "change_email"].map((a): [string, object, string[]] => ["admin_account_access", { p_user: ID, p_action: a, p_value: "", p_reason: why }, []]),
+  ["admin_set_plan_exemption", { p_user: ID, p_exempt: true, p_reason: why }, ["billing"]], ["admin_set_password", { p_user: ID, p_password: "", p_must_change: true, p_reason: why }, []], ["admin_create_user", { p_email: "", p_name: "", p_password: "", p_must_change: true, p_access: "none", p_plan: null, p_until: null, p_days: null, p_reason: why }, []],
   ["admin_delete_customer", { p_user: ID, p_email: "", p_reason: why }, []], ["admin_tracked_product", { p_id: ID, p_action: "pause", p_reason: why }, ["support"]],
 ];
 const READS: [string, object, string[]][] = [
@@ -52,10 +53,16 @@ describe("permissions", () => {
     expect((await customer.client.rpc(fn, args)).error?.message).toBe("forbidden");
     expect((await anon().rpc(fn, args)).error).toBeTruthy();
   });
-  it("gives an owner nothing until two-step sign-in is finished", async () => {
+  it("lets each administrator choose two-step sign-in, unless the owner requires it", async () => {
     const u = await makeUser(); await db.query(`insert into user_roles (user_id, role_code) values ($1, 'super_admin')`, [u.id]);
-    expect(await call(u.client, "admin_me")).toEqual({ roles: ["Super Administrator"], permissions: [], needs_second_step: true });
-    await expect(call(u.client, "admin_customers")).rejects.toThrow("forbidden");
+    expect(await call(u.client, "admin_me")).toMatchObject({ needs_second_step: false }); expect((await call(u.client, "admin_customers")).total).toBeGreaterThan(0);
+    // Whoever has turned it on can't get past it with a password alone.
+    const c = anon(); await c.auth.signInWithPassword({ email: owner.email, password: "correct-horse-9" }); await expect(call(c, "admin_customers")).rejects.toThrow("second_step_required");
+    await call(owner.client, "admin_set_setting", { p_key: "admin_requires_mfa", p_value: true, p_reason: why });
+    try {
+    expect(await call(u.client, "admin_me")).toEqual({ roles: ["Super Administrator"], permissions: [], needs_second_step: true }); await expect(call(u.client, "admin_customers")).rejects.toThrow("forbidden");
+    } finally { await call(owner.client, "admin_set_setting", { p_key: "admin_requires_mfa", p_value: false, p_reason: why }); }
+    expect((await audited("administrator.two_step", owner.id))[0].after).toEqual({ on: true });
     expect((await makeUser().then((c) => c.client.rpc("admin_me"))).data).toBeNull();
   });
   it("no longer lets an administrator read personal tables without a record", async () => {
@@ -201,7 +208,7 @@ describe("operations", () => {
 
 describe("system", () => {
   it("keeps the two-step rule out of reach and records setting changes", async () => {
-    await expect(call(owner.client, "admin_set_setting", { p_key: "admin_requires_mfa", p_value: false, p_reason: why })).rejects.toThrow("setting_locked");
+    await expect(call(tech.client, "admin_set_setting", { p_key: "admin_requires_mfa", p_value: true, p_reason: why })).rejects.toThrow("forbidden");
     await call(tech.client, "admin_set_setting", { p_key: "maintenance_mode", p_value: true, p_reason: why }); expect((await anon().rpc("service_status")).data).toEqual({ maintenance: true }); await call(tech.client, "admin_set_setting", { p_key: "maintenance_mode", p_value: false, p_reason: why });
     expect((await audited("setting.update", "maintenance_mode")).slice(0, 2).map((a) => a.after)).toEqual([false, true]);
   });

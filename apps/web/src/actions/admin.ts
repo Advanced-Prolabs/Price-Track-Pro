@@ -13,6 +13,8 @@ import { APP_URL, SUPABASE_KEY, SUPABASE_URL } from "@/lib/env";
 /** Each change is one database function, which checks the permission, makes the change and writes the audit record together. */
 async function call<T = unknown>(fn: string, args: object): Promise<{ data: T; message?: undefined } | { message: string }> {
   const { db } = await adminSession(); const { data, error } = await db.rpc(fn, args);
+  // The website can be newer than the database for a while.
+  if (error?.code === "PGRST202") return { message: "The database needs its newest update first. Run the latest database file in Supabase, then try again." };
   if (error) return { message: adminError(error.message) };
   revalidatePath("/admin", "layout"); return { data: data as T };
 }
@@ -43,6 +45,14 @@ export async function changeAccess(_: FormState, f: FormData): Promise<FormState
   const p_value = day && raw ? sydneyToIso(`${raw}T23:59`) : raw; if (day && raw && !p_value) return { message: adminError("bad_date") };
   return run("admin_account_access", { p_user: id(f), p_action, p_value, ...reason(f) }, ACCESS[p_action] ?? "Saved.");
 }
+/** The end of the chosen day in Sydney. */
+const lastDay = (f: FormData) => sydneyToIso(`${s(f, "until")}T23:59`);
+export async function createUser(_: FormState, f: FormData): Promise<FormState> {
+  const access = s(f, "access"), r = await call<string>("admin_create_user", { p_email: s(f, "email"), p_name: s(f, "name"), p_password: String(f.get("password") ?? ""), p_must_change: on(f, "must_change"), p_access: access, p_plan: access === "plan" ? maybe(f, "plan") : null, p_until: access === "plan" ? lastDay(f) : null, p_days: access === "trial" ? int(f, "days") : null, p_reason: "Added from the admin area" });
+  if (r.message !== undefined) return { message: r.message }; redirect(`/admin/customers/${r.data}?added=1`);
+}
+export async function setPassword(_: FormState, f: FormData) { return run("admin_set_password", { p_user: id(f), p_password: String(f.get("password") ?? ""), p_must_change: on(f, "must_change"), ...reason(f) }, "Password set. Give it to them privately."); }
+export async function setExemption(_: FormState, f: FormData) { const v = s(f, "exempt") === "true"; return run("admin_set_plan_exemption", { p_user: id(f), p_exempt: v, ...reason(f) }, v ? "They no longer need a plan." : "They need a plan again."); }
 export async function deleteCustomer(_: FormState, f: FormData): Promise<FormState> { const r = await call("admin_delete_customer", { p_user: id(f), p_email: s(f, "email"), ...reason(f) }); if (r.message !== undefined) return { message: r.message }; redirect("/admin/customers?deleted=1"); }
 export async function changeTracked(_: FormState, f: FormData) { const v = s(f, "action"); return run("admin_tracked_product", { p_id: id(f), p_action: v, ...reason(f) }, v === "remove" ? "Product removed." : v === "pause" ? "Tracking paused." : "Tracking resumed."); }
 export async function changeTrial(_: FormState, f: FormData) { return run("admin_trial", { p_user: id(f), p_action: s(f, "action"), p_days: int(f, "days"), ...reason(f) }, "Trial updated."); }

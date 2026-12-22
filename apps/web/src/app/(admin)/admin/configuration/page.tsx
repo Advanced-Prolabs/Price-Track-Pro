@@ -14,5 +14,5 @@ export default async function Configuration() {
     <BusinessDetails b={business} write={write} action={saveBusiness} resend={resendGst} />
     <Panel title="Website">{get(["maintenance_mode"]).map((s) => <SettingRow key={s.key} s={s} write={write} action={saveSetting} />)}</Panel><Panel title="Price checks">{get(["monitoring_enabled", "max_concurrent_jobs", "global_min_interval_minutes"]).map((s) => <SettingRow key={s.key} s={s} write={write || a.can("operations.write")} action={saveSetting} />)}</Panel><Panel title="Trials and renewals">{get(["trials_enabled", "trial_days", "payment_grace_days", "renewal_reminder_days"]).map((s) => <SettingRow key={s.key} s={s} write={write || a.can("billing.write")} action={saveSetting} />)}</Panel>
     <Panel title="Features">{flags.map((f) => <SettingRow key={f.key} s={{ ...f, value: f.enabled }} write={write} action={saveFlag} />)}</Panel>
-    <Panel title="Security" note="This can only be changed in the database, so that a stolen administrator session can't weaken it.">{get(["admin_requires_mfa"]).map((s) => <SettingRow key={s.key} s={s} write={false} action={saveSetting} />)}</Panel></div>;
+    <Panel title="Security">{get(["admin_requires_mfa"]).map((s) => <SettingRow key={s.key} s={s} write={a.can("security.write")} action={saveSetting} />)}</Panel></div>;
 }
