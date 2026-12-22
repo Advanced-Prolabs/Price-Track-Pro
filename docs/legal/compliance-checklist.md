@@ -1,6 +1,6 @@
 # Compliance checklist
 
-Draft for legal review. Checked against the code at commit `635e352` on 22 December 2026. Other parts of the app are still being built, so recheck before launch.
+Draft for legal review. Checked against the code at commit `195f778` on 22 December 2026. Other parts of the app are still being built, so recheck before launch.
 
 **Status:** **Done** = in the code and confirmed by reading it. **Drafted** = written, awaiting a lawyer. **Missing** = not in the code. **Owner** = a business decision or action.
 
@@ -10,14 +10,14 @@ Draft for legal review. Checked against the code at commit `635e352` on 22 Decem
 |---|---|---|---|
 | 1 | A lawyer approves the terms, privacy policy and acceptable use rules | Drafted | Owner |
 | 2 | Business name, ABN, addresses, contacts and governing law filled in | Owner | Owner |
-| 3 | Email alerts and trial reminders can be stopped without signing in | Missing | App |
-| 4 | SMS alerts have an opt-out, and replies such as STOP are acted on | Missing | App |
-| 5 | Every message shows the business's legal name and contact details | Missing | App |
+| 3 | Email alerts and trial reminders can be stopped without signing in | Done | |
+| 4 | SMS alerts have an opt-out, and STOP replies are acted on | Done in code. Test it with the real sender. | Owner |
+| 5 | Every message shows the business's legal name and contact details | Built. Fill in `business_name` and `business_contact`. | Owner |
 | 6 | SMS sender name registered, or a normal number used | Owner | Owner |
-| 7 | Terms of each launch store read and recorded; only acceptable stores switched on | Missing. All are "unreviewed" and still checked. | Owner, App |
+| 7 | Terms of each launch store read and recorded; only acceptable stores switched on | Not started. Turn on `reviewed_stores_only` until this is done. It is off by default. | Owner |
 | 8 | Supplier data agreements accepted (Supabase, Vercel, Render, Resend, Twilio, Stripe) | Owner | Owner |
-| 9 | Website functions run in Sydney | Missing | Hosting |
-| 10 | Sign-up says 18 or over and gives a short privacy notice | Missing | App |
+| 9 | Website functions run in Sydney | Set in `vercel.json`. Confirm after deployment. | Hosting |
+| 10 | Sign-up says 18 or over and gives a short privacy notice | Done. Add the business name when known. | App |
 | 11 | Subscription facts shown beside the Subscribe button, and online cancellation | Being built on the billing branch. Check it when merged. | Billing |
 | 12 | GST registration decided; prices and invoices match it | Owner | Owner, Billing |
 | 13 | Breach plan names filled in and practised | Drafted | Owner |
@@ -38,10 +38,10 @@ Do not open SMS until 4, 5 and 6 are done. Do not open payments until 11 and 12 
 | Encryption at rest | Relies on Supabase | Confirm in its agreement |
 | Staff access limited, with two-step sign-in | Done | `private.has_permission`; `admin_requires_mfa` is on |
 | Staff changes recorded and unchangeable | Partly | The log cannot be edited. Staff screens are still being built. |
-| Download my data | Partly | Omits trial, notification, delivery, preview, match report and payment event records. The page says "everything". |
+| Download my data | Done | `export_my_data`. Sign-in records and the coded email are given on request. |
 | Correct my data | Partly | No self-service email change |
-| Delete my account | Partly | Works. Support and match text stays, although the page says messages are removed. |
-| Retention periods | Partly | Daily clean-up covers technical records. No limit for inactive accounts, alerts, coded email or security events. |
+| Delete my account | Done | The text of support messages and match reports is cleared too |
+| Retention periods | Partly | `private.apply_retention`. No end date for inactive accounts, invoices, payment events or the staff log. |
 | Supplier register and overseas assessment | Drafted | [data-register.md](data-register.md) |
 | Privacy request steps | Drafted | [privacy-requests.md](privacy-requests.md) |
 | Breach plan | Drafted | [breach-response.md](breach-response.md) |
@@ -54,10 +54,10 @@ Do not open SMS until 4, 5 and 6 are done. Do not open payments until 11 and 12 
 | Must accept terms at sign-up | Done | `actions/auth.ts`, checked on the server |
 | Version, time and method recorded | Done | `terms_acceptances` |
 | Current version accepted before a trial | Done | `private.has_accepted` |
-| Existing customers asked to accept a new version | Missing | `requires_reacceptance` is stored but not used |
+| Existing customers asked to accept a new version | Done | `legal_to_accept`, when `requires_reacceptance` is set |
 | Acceptable use rules recorded separately at sign-up | Not needed | The terms include them. Lawyer to confirm. |
 | Proof kept after account deletion | For the lawyer | It is deleted with the account |
-| Acceptable use link in the footer | Missing | Terms link to it |
+| Acceptable use link in the footer | Done | |
 
 ## Messages
 

@@ -12,8 +12,8 @@ Draft for legal review. Requests arrive in Help and support under "My personal i
 
 ## Access
 
-1. Point them to **Account settings > Download my data**. It has the profile, preferences, consents, accepted versions, products, rules, alerts, subscriptions, invoices and support messages.
-2. If they ask for everything, add what the download leaves out: sign-in sessions, trial record, notifications and delivery records, recent link checks, match reports, payment events, and copies held by Resend, Twilio and Stripe.
+1. Point them to **Account settings > Download my data**. It has the profile, preferences, consents, accepted versions, products, rules, alerts, notifications, delivery records, trial, subscriptions, invoices, payment events, support messages, recent link checks and match reports.
+2. If they ask for everything, add what the download leaves out: sign-in sessions, the coded trial email, and copies held by Resend, Twilio and Stripe.
 3. Remove other people's information and security details, such as how abuse checks work.
 4. If you refuse any part, say why in writing and how to complain. Get legal advice first.
 
@@ -24,7 +24,7 @@ Customers can change their name, time zone and mobile number. Staff must change 
 ## Deletion
 
 1. The customer can delete the account in Account settings. A paid plan must be cancelled first.
-2. If they ask for everything to be removed, also delete the text of their support messages and match reports, and ask Resend and Twilio to delete their copies.
+2. If they ask for everything to be removed, also ask Resend and Twilio to delete their copies.
 3. Tell them what stays and why: invoices (tax law), the coded email (trial abuse), staff and security logs, and shared price records that do not identify them.
 
 ## Complaints

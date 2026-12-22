@@ -2,7 +2,7 @@
 
 **Everything here, and every page under `/legal` on the website, is a draft. An Australian-qualified lawyer has not reviewed it. It is not legal advice, and it does not certify the service. Do not launch until a lawyer has approved it.**
 
-Law and supplier facts were checked on 22 December 2026 against the code at commit `635e352`.
+Law and supplier facts were checked on 22 December 2026 against the code at commit `195f778`.
 
 | File | What it is |
 |---|---|
@@ -23,7 +23,7 @@ These are shown as highlighted gaps on the website. Search the documents for `{{
 - Email addresses for support, privacy, complaints, security and retailers. One address can do several jobs.
 - Whether the business is registered in Australia, and whether it is registered for GST
 - The reply times you can keep. The drafts suggest 2 and 5 business days to reply and 15 business days to resolve.
-- The website hosting region, the backup period and the countries in the Stripe agreement
+- The backup period and the countries in the Stripe agreement
 
 The drafts assume an Australian business that sells to consumers in Australia. If it is registered elsewhere, Australian consumer, privacy and spam law will still usually apply to Australian customers, but the entity details, tax, governing law and SMS sender registration need another look.
 
