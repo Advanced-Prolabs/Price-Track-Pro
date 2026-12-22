@@ -5,10 +5,11 @@
  * ever created, shown or stored here. The role does nothing until they turn on two-step sign-in.
  */
 import pg from "pg";
+import { databaseSsl } from "../apps/worker/src/ssl";
 
 const need = (k: string) => { const v = process.env[k]; if (!v) throw new Error(`${k} is required`); return v; };
-const email = need("OWNER_EMAIL").trim().toLowerCase(), url = need("DATABASE_URL"), local = /127\.0\.0\.1|localhost/.test(url);
-const db = new pg.Client({ connectionString: url, ssl: local ? undefined : process.env.DATABASE_CA ? { ca: process.env.DATABASE_CA } : { rejectUnauthorized: process.env.DATABASE_SSL_VERIFY !== "false" } });
+const email = need("OWNER_EMAIL").trim().toLowerCase(), url = need("DATABASE_URL");
+const db = new pg.Client({ connectionString: url, ssl: databaseSsl(url, process.env) });
 await db.connect();
 try {
   await db.query("begin");
