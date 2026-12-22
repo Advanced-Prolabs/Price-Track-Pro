@@ -13,6 +13,9 @@ beforeAll(async () => { [owner, support, billing, ops, tech, auditor] = await Pr
 afterAll(() => db.end());
 
 const ID = "00000000-0000-4000-8000-000000000000";
+const START = { legal_name: "Placeholder Business Name", abn: "00000000000", address: "1 Placeholder Street, Sampletown NSW 0000", state: "New South Wales", contact_email: "contact@example.com", gst_registered: false };
+/** Passes every check. The number is the one the tax office publishes for itself, so it is real but nobody's secret. */
+const REAL = { legal_name: "Test Trading", abn: "51824753556", address: "2 Test Road, Testville 3000", state: "Victoria", contact_email: "hello@business.test.au", gst_registered: false };
 const planJson = (o: object = {}) => ({ code: `p${Date.now()}`, name: "Test", price_cents: 700, max_products: 5, max_listings_per_product: 2, min_interval_minutes: 720, sms_per_month: 0, history_days: 30, features: ["comparison"], is_public: false, ...o });
 /** Every function that changes something, with the only roles that may call it. */
 const WRITES: [string, object, string[]][] = [
@@ -23,7 +26,7 @@ const WRITES: [string, object, string[]][] = [
   ["admin_retry_failed", { p_retailer: ID, p_reason: why }, ["ops"]], ["admin_cancel_job", { p_job: ID, p_reason: why }, ["ops"]], ["admin_review_price", { p_observation: ID, p_decision: "approve", p_reason: why }, ["ops"]], ["admin_resolve_match", { p_listing: ID, p_review: null, p_decision: "keep", p_product: null, p_reason: why }, ["ops"]],
   ["admin_update_product", { p_id: ID, p: { name: "xx" }, p_reason: why }, ["ops"]], ["admin_retry_delivery", { p_id: ID, p_reason: why }, ["ops"]], ["admin_set_setting", { p_key: "maintenance_mode", p_value: false, p_reason: why }, ["tech"]], ["admin_set_setting", { p_key: "trial_days", p_value: 30, p_reason: why }, ["tech", "billing"]],
   ["admin_set_setting", { p_key: "payment_grace_days", p_value: 7, p_reason: why }, ["tech", "billing"]], ["admin_set_setting", { p_key: "max_concurrent_jobs", p_value: 10, p_reason: why }, ["tech", "ops"]], ["admin_set_flag", { p_key: "none", p_enabled: true, p_reason: why }, ["tech"]], ["admin_grant_role", { p_email: "nobody@example.test", p_role: "support", p_reason: why }, []], ["admin_revoke_role", { p_user: ID, p_role: "support", p_reason: why }, []],
-  ["admin_publish_legal", { p_kind: "terms", p_version: "!", p_lawyer: "A Lawyer", p_reason: why }, ["tech"]], ["admin_save_incident", { p_id: ID, p: {}, p_reason: why }, ["tech"]], ["admin_record_backup_check", { p_note: "" }, ["tech"]],
+  ["admin_publish_legal", { p_kind: "terms", p_version: "!", p_lawyer: "A Lawyer", p_reason: why }, ["tech"]], ["admin_save_incident", { p_id: ID, p: {}, p_reason: why }, ["tech"]], ["admin_record_backup_check", { p_note: "" }, ["tech"]], ["admin_save_business", { p: {}, p_reason: why }, ["tech"]],
 ];
 const READS: [string, object, string[]][] = [
   ["admin_customers", {}, ["support", "billing", "auditor"]], ["admin_customer", { p_user: ID }, ["support", "billing", "auditor"]], ["admin_commercial_summary", {}, ["billing", "auditor"]], ["admin_export_invoices", { p_from: "2026-01-01", p_to: "2026-02-01" }, ["billing", "auditor"]], ["admin_plans", {}, ["support", "billing", "auditor"]],  ["admin_billing_settings", {}, ["billing", "auditor"]],
@@ -219,7 +222,26 @@ describe("system", () => {
     try {
       await c.query("begin"); await c.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: tech.id, aal: "aal2" })]); await c.query("savepoint s");
       for (const [v, l, m] of [["1.0", " ", "lawyer_required"], ["1.0-draft", "A Lawyer", "bad_version"]]) { await expect(c.query(`select admin_publish_legal('terms', $1, $2, 'ready')`, [v, l])).rejects.toThrow(m); await c.query("rollback to s"); }
+      await expect(c.query(`select admin_publish_legal('terms', '1.0', 'A Lawyer', 'ready')`)).rejects.toThrow("business_placeholder"); await c.query("rollback to s"); await c.query(`select admin_save_business($1, 'Real details')`, [JSON.stringify(REAL)]);
       await c.query(`select admin_publish_legal('terms', '1.0', 'A Lawyer', 'Reviewed and approved')`); expect((await c.query(`select current_legal_versions() ->> 'terms' as v, private.has_accepted($1) as ok`, [support.id])).rows[0]).toEqual({ v: "1.0", ok: false });
+    } finally { await c.query("rollback"); c.release(); }
+  });
+  it("starts with made-up business details that nobody could mistake for a real business", async () => {
+    const { data } = await anon().rpc("business_details"); expect(data).toMatchObject({ legal_name: "Placeholder Business Name", abn: "00000000000", contact_email: "contact@example.com", gst_registered: false, is_placeholder: true, placeholders: ["legal_name", "abn", "address", "state", "contact_email"] });
+    expect((await anon().from("business_profile").select("*")).data ?? []).toEqual([]); expect((await tech.client.from("business_profile").select("*")).data ?? []).toEqual([]);
+    for (const [abn, ok] of [["51824753556", true], ["51824753557", false], ["00000000000", false], ["5182475355", false], ["", false]] as const) expect((await one(`select private.valid_abn($1) as ok`, abn)).ok, abn).toBe(ok);
+  });
+  it("replaces business details one by one, checks the ABN, and records each change", async () => {
+    // Undone at the end, because the browser tests expect the starting values.
+    const c = await db.connect(), save = (o: object) => c.query(`select admin_save_business($1, 'Real details')`, [JSON.stringify({ ...START, ...o })]), details = async () => (await c.query(`select business_details() as d`)).rows[0].d;
+    const refused = async (o: object, m: string) => { await c.query("savepoint s"); await expect(save(o)).rejects.toThrow(m); await c.query("rollback to s"); };
+    try {
+      await c.query("begin"); await c.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: tech.id, aal: "aal2" })]);
+      await refused({}, "no_change"); await refused({ abn: "51 824 753 557" }, "bad_abn"); await refused({ state: "NSW" }, "bad_input"); await refused({ contact_email: "nobody" }, "bad_input"); await refused({ gst_registered: true }, "gst_needs_details");
+      await save({ legal_name: REAL.legal_name }); expect((await details()).placeholders).toEqual(["abn", "address", "state", "contact_email"]);
+      const sender = async () => Object.fromEntries((await c.query(`select key, value from system_settings where key in ('business_name', 'business_contact')`)).rows.map((r) => [r.key, r.value])); expect(await sender()).toEqual({ business_name: REAL.legal_name, business_contact: "" });
+      await save({ ...REAL, abn: "51 824 753 556", gst_registered: true }); expect(await details()).toMatchObject({ ...REAL, gst_registered: true, placeholders: [], is_placeholder: false }); expect((await sender()).business_contact).toBe(REAL.contact_email);
+      const log = (await c.query(`select actor_id, before, after, reason from administrator_audit_logs where action = 'business.update' order by id desc limit 1`)).rows[0]; expect(log).toMatchObject({ actor_id: tech.id, reason: "Real details", before: { abn: "00000000000" }, after: { abn: "51824753556", gst_registered: true } });
     } finally { await c.query("rollback"); c.release(); }
   });
 });
