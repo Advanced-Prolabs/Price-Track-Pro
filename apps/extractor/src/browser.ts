@@ -13,7 +13,18 @@ export interface PoolOptions { max?: number; recycleAfter?: number; sandbox?: bo
 
 export const VIEW = { width: 1366, height: 900 };
 export const crashed = (message: string) => Object.assign(new Error(message), { crash: true });
-export const takeShot = async (page: Page): Promise<Shot | null> => page.screenshot({ type: "jpeg", quality: 60, timeout: 8000 }).then((b) => ({ data: b.toString("base64"), ...(page.viewportSize() ?? VIEW) })).catch(() => null);
+export async function takeShot(page: Page): Promise<Shot | null> {
+  // Chromium now and then refuses the first picture of a new window at once. A slow failure is not worth repeating.
+  for (let i = 1; ; i++) {
+    const started = Date.now();
+    try { return { data: (await page.screenshot({ type: "jpeg", quality: 60, timeout: 8000 })).toString("base64"), ...(page.viewportSize() ?? VIEW) }; }
+    catch (e) {
+      console.error("no picture, try", i, (e as Error).message.split("\n").slice(0, 6).join(" | "));
+      if (i === 3 || page.isClosed() || Date.now() - started > 3000) return null;
+      await new Promise((r) => setTimeout(r, 300 * i));
+    }
+  }
+}
 
 /**
  * Keeps one hidden Chromium process, replaces it regularly or when it grows too large, and gives every page a new,
