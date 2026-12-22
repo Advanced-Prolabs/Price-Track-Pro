@@ -17,12 +17,12 @@ const DONE: Record<string, ["ok" | "warn", string]> = {
 const INVOICE: Record<string, string> = { open: "not paid yet", paid: "paid", void: "cancelled", uncollectible: "not paid", refunded: "refunded", partially_refunded: "partly refunded", draft: "being prepared" };
 
 export default async function Subscription({ searchParams }: { searchParams: Promise<{ done?: string }> }) {
-  const { db, user, entitlement: e } = await requireUser(), pay = payments(), open = await salesOpen(), { done } = await searchParams;
+  const { db, user, entitlement: e } = await requireUser(), pay = payments(), { done } = await searchParams;
   const load = () => db.from("subscriptions").select(PAID_FIELDS).eq("user_id", user.id).eq("source", "provider").in("status", ["active", "past_due"]).maybeSingle<PaidPlan>();
-  let { data: paid } = await load();
+  const [open, first, { data: plans }, { data: trial }, { data: invoices }] = await Promise.all([salesOpen(), load(), db.from("subscription_plans").select("id,code,name,description,price_cents,currency,gst_inclusive,billing_interval,max_products,max_listings_per_product,min_interval_minutes,sms_per_month,history_days,features,is_trial,sort_order").order("sort_order").returns<Plan[]>(), db.from("trial_records").select("started_at,ends_at,status").eq("user_id", user.id).maybeSingle(), db.from("invoices").select("id,number,total_cents,gst_cents,refunded_cents,status,issued_at,hosted_url").eq("user_id", user.id).order("issued_at", { ascending: false })]);
+  let paid = first.data;
   // A renewal we have not heard about yet. Ask rather than show an old date.
-  if (pay && paid && new Date(paid.current_period_end) < new Date()) try { await syncSubscription(billingDb(), pay, paid.provider_subscription_id); ({ data: paid } = await load()); } catch (err) { console.error("billing refresh", err); }
-  const [{ data: plans }, { data: trial }, { data: invoices }] = await Promise.all([db.from("subscription_plans").select("id,code,name,description,price_cents,currency,gst_inclusive,billing_interval,max_products,max_listings_per_product,min_interval_minutes,sms_per_month,history_days,features,is_trial,sort_order").order("sort_order").returns<Plan[]>(), db.from("trial_records").select("started_at,ends_at,status").eq("user_id", user.id).maybeSingle(), db.from("invoices").select("id,number,total_cents,gst_cents,refunded_cents,status,issued_at,hosted_url").eq("user_id", user.id).order("issued_at", { ascending: false })]);
+  if (pay && paid && new Date(paid.current_period_end) < new Date()) try { await syncSubscription(billingDb(), pay, paid.provider_subscription_id); paid = (await load()).data; } catch (err) { console.error("billing refresh", err); }
   const note = done ? DONE[done] : undefined, unpaid = invoices?.find((i) => i.status === "open" && i.hosted_url), current = paid?.plan.code ?? (e?.source === "subscription" ? e.plan.code : undefined);
   const lead = paid ? `You're on the ${paid.plan.name} plan at ${money(paid.price_cents)} a ${paid.billing_interval}.` : !e ? "You don't have an active plan." : e.source === "trial" ? `You're on the free trial. It ends on ${date(e.ends_at)} and does not turn into a paid plan.` : `You have free access to the ${e.plan.name} plan until ${date(e.ends_at)}.`;
   return <><PageHead title="Subscription" lead={lead} />
