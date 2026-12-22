@@ -1,0 +1,19 @@
+{
+  "name": "@ptp/extractor",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "start": "node dist/main.js",
+    "build": "esbuild src/main.ts --bundle --platform=node --format=esm --target=node22 --packages=external --alias:@ptp/engine=../../packages/engine/src/index.ts --outfile=dist/main.js",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@ptp/engine": "workspace:*",
+    "cheerio": "^1.2.0",
+    "ipaddr.js": "^2.5.0",
+    "playwright": "1.63.0",
+    "robots-parser": "^3.0.1"
+  }
+}
