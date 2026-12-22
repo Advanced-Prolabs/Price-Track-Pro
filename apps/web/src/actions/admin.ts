@@ -1,13 +1,12 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { createClient } from "@supabase/supabase-js";
 import { normaliseBrand } from "@ptp/engine";
 import { z } from "zod";
 import { adminSession } from "@/app/(admin)/admin/_lib/admin";
 import { adminError, cents, sydneyToIso } from "@/app/(admin)/admin/_lib/text";
 import type { FormState } from "@/components/client";
 import { cancelProviderSubscription, refundInvoice, resyncSubscription, syncCoupon, syncPlanPrice, type Result } from "@/lib/billing/admin";
-import { APP_URL, SUPABASE_KEY, SUPABASE_URL } from "@/lib/env";
+import { supabaseAdmin } from "@/lib/supabase/admin";
 
 /** Each change is one database function, which checks the permission, makes the change and writes the audit record together. */
 async function call<T = unknown>(fn: string, args: object): Promise<{ data: T; message?: undefined } | { message: string }> {
@@ -31,9 +30,12 @@ export async function resetAccess(_: FormState, f: FormData): Promise<FormState>
   const p_action = s(f, "action"), r = await call<string>("admin_reset_access", { p_user: id(f), p_action, ...reason(f) });
   if (r.message !== undefined) return { message: r.message };
   if (p_action !== "password_link") return { ok: true, message: p_action === "sign_out" ? "Signed out everywhere." : "Two-step sign-in removed." };
-  // A separate client, so nothing about the customer's link is kept in the administrator's own session.
-  const { error } = await createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false, autoRefreshToken: false } }).auth.resetPasswordForEmail(r.data, { redirectTo: `${APP_URL}/auth/confirm?next=/reset` });
-  return error ? { message: "The email couldn't be sent. Wait a minute and try again." } : { ok: true, message: "Reset link sent." };
+  // The usual reset link only opens in the browser that asked for it, which here is the administrator's. This one works in the customer's. It goes only to the customer's email, and the address in it isn't shown to staff.
+  const db = supabaseAdmin(), { data, error } = await db.auth.admin.generateLink({ type: "recovery", email: r.data });
+  if (error) return { message: "The reset link couldn't be made. Wait a minute and try again." };
+  const link = `/auth/confirm?${new URLSearchParams({ token_hash: data.properties.hashed_token, type: "recovery", next: "/reset" })}`;
+  const sent = await db.from("notification_deliveries").insert({ user_id: id(f), channel: "email", template: "notice", data: { title: "Reset your password", body: "Our support team sent you this link to choose a new password. It works once, for an hour. If you didn't ask for it, ignore this email.", link } });
+  return sent.error ? { message: "The email couldn't be queued. Try again." } : { ok: true, message: "The reset link is on its way." };
 }
 export async function changeTrial(_: FormState, f: FormData) { return run("admin_trial", { p_user: id(f), p_action: s(f, "action"), p_days: int(f, "days"), ...reason(f) }, "Trial updated."); }
 export async function grantPlan(_: FormState, f: FormData): Promise<FormState> {

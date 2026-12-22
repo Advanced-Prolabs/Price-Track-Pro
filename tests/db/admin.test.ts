@@ -168,13 +168,13 @@ describe("operations", () => {
     expect((await one(`select status, amount_cents from price_observations where id = $1`, wrong))).toEqual({ status: "rejected", amount_cents: 50000 });
   });
   it("needs evidence before a store is marked allowed, and stops its queue when switched off", async () => {
-    const l = await makeListing({ retailer: "Bing Lee" }); const base = { access: "unreviewed", allow_browser: true, allow_shared_history: true, min_interval_minutes: 720, max_concurrency: 1, min_delay_seconds: 10, enabled: true, terms_url: "", review_note: "", known_issues: "" };
+    const l = await makeListing({ retailer: "Bing Lee" }), before = (await audited("retailer.update", l.retailerId)).length; const base = { access: "unreviewed", allow_browser: true, allow_shared_history: true, min_interval_minutes: 720, max_concurrency: 1, min_delay_seconds: 10, enabled: true, terms_url: "", review_note: "", known_issues: "" };
     const save = (o: object) => call(ops.client, "admin_update_retailer", { p_id: l.retailerId, p: { ...base, ...o }, p_reason: why });
     await expect(save({ access: "allowed" })).rejects.toThrow("review_needed"); await expect(save({ min_interval_minutes: 60 })).rejects.toThrow("unreviewed_limits"); await expect(save({ access: "root" })).rejects.toThrow("bad_input");
     await save({ access: "allowed", terms_url: "https://www.binglee.com.au/terms", review_note: "Terms read, robots.txt allows product pages", min_interval_minutes: 360, max_concurrency: 2 }); expect((await one(`select reviewed_by from retailer_access_policies where retailer_id = $1`, l.retailerId)).reviewed_by).toBe(ops.id);
     const j = (await one(`insert into monitoring_jobs (kind, listing_id, retailer_id) values ('monitor', $1, $2) returning id`, l.listingId, l.retailerId)).id; await save({ enabled: false }); expect((await one(`select status from monitoring_jobs where id = $1`, j)).status).toBe("cancelled");
     await expect(call(ops.client, "admin_retry_job", { p_job: j, p_reason: why })).rejects.toThrow("check_not_possible"); await save({}); await call(ops.client, "admin_retry_job", { p_job: j, p_reason: why });
-    expect((await db.query(`select status from monitoring_jobs where listing_id = $1 order by created_at`, [l.listingId])).rows.map((r) => r.status)).toEqual(["cancelled", "queued"]); expect(await audited("retailer.update", l.retailerId)).toHaveLength(3);
+    expect((await db.query(`select status from monitoring_jobs where listing_id = $1 order by created_at`, [l.listingId])).rows.map((r) => r.status)).toEqual(["cancelled", "queued"]); expect((await audited("retailer.update", l.retailerId)).length - before).toBe(3);
   });
   it("moves a store page to another product, or to a new one, with the customers who watch it", async () => {
     const a = await makeListing({ name: "Black 128GB" }), b = await makeListing({ name: "Black 256GB" }); const c = await makeUser({ plan: "pro" }); const m = await watch(c.id, [a.listingId], a.productId);

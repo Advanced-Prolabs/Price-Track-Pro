@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { money } from "@/lib/format";
 export interface Column { label: string; tick?: string; values: number[] }
 // The same checked order as the customer price chart.
-const COLOURS = ["#257de0", "#f47230", "#00b894", "#f2a600"], H = 240, L = 64, R = 8, T = 12, B = 28;
+const COLOURS = ["#257de0", "#f2a600", "#ec4647", "#6a4ce2"], H = 240, L = 64, R = 8, T = 12, B = 28;
 const show = (n: number, unit: "count" | "money") => unit === "money" ? money(n) : n.toLocaleString("en-AU");
 /** Stacked columns with a tooltip for each and the same numbers in a table. */
 export function Columns({ data, series, unit = "count", title }: { data: Column[]; series: string[]; unit?: "count" | "money"; title: string }) {

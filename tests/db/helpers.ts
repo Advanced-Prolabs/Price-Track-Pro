@@ -16,7 +16,7 @@ export const anon = () => createClient(env.API_URL, env.PUBLISHABLE_KEY, { auth:
 
 let n = 0;
 export async function makeUser(opts: { trial?: boolean; plan?: string; confirmed?: boolean; email?: string } = {}): Promise<{ id: string; email: string; client: SupabaseClient }> {
-  const email = opts.email ?? `t${Date.now()}${n++}@example.test`;
+  const email = opts.email ?? `t${Date.now()}x${process.pid}x${n++}@example.test`;
   const legal = (await anon().rpc("current_legal_versions")).data as Record<string, string>;
   const { data, error } = await admin.auth.admin.createUser({ email, password: "correct-horse-9", email_confirm: opts.confirmed ?? true, user_metadata: { terms_version: legal.terms, privacy_version: legal.privacy } });
   if (error) throw error;
