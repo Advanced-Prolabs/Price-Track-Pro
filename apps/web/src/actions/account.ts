@@ -16,7 +16,7 @@ export async function saveProfile(_: FormState, f: FormData): Promise<FormState>
 export async function savePreferences(_: FormState, f: FormData): Promise<FormState> {
   const { db, user } = await requireUser(); const time = z.union([z.literal(""), z.string().regex(/^\d{2}:\d{2}/)]); const s = time.parse(f.get("quiet_start") ?? ""), e = time.parse(f.get("quiet_end") ?? "");
   if (!!s !== !!e) return { message: "Set both a start and an end for quiet hours, or leave both empty." };
-  return done((await db.from("notification_preferences").update({ email_alerts: f.get("email_alerts") === "on", quiet_start: s || null, quiet_end: e || null }).eq("user_id", user.id)).error, "Saved.");
+  return done((await db.from("notification_preferences").update({ email_alerts: f.get("email_alerts") === "on", email_reminders: f.get("email_reminders") === "on", quiet_start: s || null, quiet_end: e || null }).eq("user_id", user.id)).error, "Saved.");
 }
 export async function sendPhoneCode(_: FormState, f: FormData): Promise<FormState> {
   const { db } = await requireUser(); const p = auMobile(String(f.get("phone") ?? "")); if (!p) return { message: friendly("bad_phone") };
