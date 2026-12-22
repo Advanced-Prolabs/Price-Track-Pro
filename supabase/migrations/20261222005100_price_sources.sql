@@ -239,8 +239,9 @@ begin
 exception when check_violation or not_null_violation then raise exception 'bad_input';
 end $$;
 
-do $$ declare src text := pg_get_functiondef('private.browser_maintenance()'::regprocedure); begin
+do $$ declare src text := replace(pg_get_functiondef('private.browser_maintenance()'::regprocedure), chr(13), ''); begin
   execute replace(src, E'\nbegin\n', E'\nbegin\n  delete from public.failure_events where last_at < now() - interval ''90 days'';\n  delete from public.source_daily where day < current_date - 400;\n  delete from public.source_items where seen_at < now() - interval ''7 days'';\n');
+  if strpos(pg_get_functiondef('private.browser_maintenance()'::regprocedure), 'failure_events') = 0 then raise exception 'Unexpected version of browser_maintenance'; end if;
 end $$;
 
 do $$ declare f text; begin

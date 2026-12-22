@@ -24,7 +24,7 @@ do $$ declare f record; src text; begin
     ('private.apply_global_interval()', 'if m > 15 and', 'if m > 5 and'),
     ('public.confirm_preview(uuid,text,integer,uuid)', 'greatest(coalesce(p_interval, 1440), 15)', 'greatest(coalesce(p_interval, 5), 5)'),
     ('public.confirm_preview(uuid,text,integer,uuid)', 'interval ''1 hour''', 'interval ''5 minutes''')) x(fn, old, new) loop
-    src := pg_get_functiondef(f.fn::regprocedure);
+    src := replace(pg_get_functiondef(f.fn::regprocedure), chr(13), ''); -- A file pasted from Windows leaves its line endings in the function.
     if strpos(src, f.old) = 0 then raise exception 'Unexpected version of %', f.fn; end if;
     execute replace(src, f.old, f.new);
   end loop;
@@ -72,7 +72,7 @@ revoke execute on function private.follow_link(uuid, uuid, text) from public, an
 
 -- Room for 288 checks a day of each page -------------------------------------------------------------------------------------
 -- Finished checks are kept for two days. Prices, failures and diagnostics keep their own, longer times.
-do $$ declare src text := pg_get_functiondef('private.browser_maintenance()'::regprocedure); begin
+do $$ declare src text := replace(pg_get_functiondef('private.browser_maintenance()'::regprocedure), chr(13), ''); begin
   execute replace(src, E'\nbegin\n', E'\nbegin\n  delete from public.monitoring_jobs where kind in (''monitor'', ''recheck'') and status in (''succeeded'', ''cancelled'') and finished_at < now() - interval ''2 days'';\n');
   if strpos(pg_get_functiondef('private.browser_maintenance()'::regprocedure), '2 days') = 0 then raise exception 'Unexpected version of browser_maintenance'; end if;
 end $$;
