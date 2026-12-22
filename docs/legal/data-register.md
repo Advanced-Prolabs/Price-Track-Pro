@@ -17,7 +17,8 @@ Draft for legal review. This describes what the code does at commit `635e352`. U
 | Support messages | `support_requests` | Never. The account link is removed. | Free text can still identify the person |
 | Wrong-match reports | `product_match_reviews` | Never. The account link is removed. | Same |
 | Invoices | `invoices` | Never. The account link is removed. | Fine for 5 years; set an end date. Without the link, finding a former customer's invoice needs the payment provider. |
-| Payment events | `payment_events` | Never. The account link is removed. | The payload can hold name and email. Store only the fields needed. |
+| Payment events | `payment_events` | Never. The account link is removed. | Billing branch keeps only the provider's reference |
+| Subscription agreement: wording, price, time | `billing_agreements` (billing branch) | Never. The name is removed. | Needs an end date. With invoices, it can still be matched to a person through Stripe, so treat it as personal information. |
 | Staff action log | `administrator_audit_logs` | Never. It cannot be changed. | Can include account number and old values. Do not write contact details to it. |
 | Security events | `security_events` | Never | Needs an end date |
 | Use counters, which can include a mobile number | `private.rate_limits` | Daily job, 2 days | None |
@@ -34,7 +35,7 @@ Shared price records (`products`, `product_listings`, `price_observations`, `pri
 | Coded trial email | 24 months after the trial ends |
 | Support messages and match reports | 24 months after closing. When an account is deleted, remove the text of closed ones. |
 | Security events | 24 months |
-| Invoices and payment events | 7 years, which covers tax and company records |
+| Invoices, payment events and subscription agreements | 7 years, which covers tax and company records |
 | Staff action log | 7 years |
 
 ## Suppliers and overseas handling
@@ -48,7 +49,7 @@ None of these agreements has been confirmed as signed. A supplier may be used wi
 | Render | Email, mobile number, alert content in transit | Singapore, set in `render.yaml` | Accept the data agreement |
 | Resend | Email address, message content | United States, whatever sending region is chosen. Kept 30 days ([Resend](https://resend.com/security/gdpr)) | Accept the data agreement |
 | Twilio | Mobile number, SMS text | United States by default ([Twilio regions](https://www.twilio.com/docs/global-infrastructure/understanding-twilio-regions.md)). Shown for 13 months, then kept until deleted ([Twilio](https://support.twilio.com/hc/en-us/articles/223181008-Twilio-SMS-message-and-traffic-storage)) | Accept the data agreement. Set the shortest retention and turn off archives. |
-| Stripe | Billing contact and card details | To confirm in its agreement | Not in use yet. Send only an account number and email. |
+| Stripe | Billing contact and card details | To confirm in its agreement | Not in use yet. Billing branch sends email, account number, and agreement and coupon references. |
 
 ### Cross-border assessment (APP 8)
 

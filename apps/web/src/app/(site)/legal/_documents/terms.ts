@@ -26,7 +26,7 @@ export const terms: LegalDocument = {
       "Prices are in Australian dollars. They include GST where GST applies. We do not add a surcharge for paying by card.",
       "You authorise us, through our payment provider, to charge your chosen payment method at the start of each billing period. We make an invoice or receipt available for each charge.",
       "If a payment fails, we tell you and give you a reasonable time, stated in that message, to fix it. If it is still unpaid after that, we may pause the paid service. We do not charge a late fee.",
-      "You can change plans. We show you the new price and the date it starts before you confirm. If a lower plan has smaller limits, you may need to choose which products stay active.",
+      "We email you a reminder before each renewal. You can change plans. A move to a higher plan starts at once and we charge the difference for the rest of the period. A move to a lower plan starts at your next renewal. We show you the price and date before you confirm. If a lower plan has smaller limits, you may need to choose which products stay active.",
     ] },
     { title: "Cancelling", body: [
       "You can cancel a paid plan at any time, online, from the [Subscription page](/subscription). You do not need to call us or give a reason, and there is no cancellation fee.",

@@ -18,7 +18,7 @@ Draft for legal review. Checked against the code at commit `635e352` on 22 Decem
 | 8 | Supplier data agreements accepted (Supabase, Vercel, Render, Resend, Twilio, Stripe) | Owner | Owner |
 | 9 | Website functions run in Sydney | Missing | Hosting |
 | 10 | Sign-up says 18 or over and gives a short privacy notice | Missing | App |
-| 11 | Subscription facts shown beside the Subscribe button, and online cancellation | Missing. Payment is not open. | Billing |
+| 11 | Subscription facts shown beside the Subscribe button, and online cancellation | Being built on the billing branch. Check it when merged. | Billing |
 | 12 | GST registration decided; prices and invoices match it | Owner | Owner, Billing |
 | 13 | Breach plan names filled in and practised | Drafted | Owner |
 | 14 | Paid database plan with daily backups | Owner | Owner |
@@ -77,8 +77,11 @@ Do not open SMS until 4, 5 and 6 are done. Do not open payments until 11 and 12 
 | 30-day trial, dates shown, no card, no automatic charge | Done | `activate_trial`; welcome page |
 | Reminders 7 days and 1 day before | Done | `private.daily_maintenance` |
 | Price after the trial shown first | Done | Welcome and pricing pages |
-| 30 days' notice of price or terms changes | Missing | The draft terms promise it |
-| Refund and failed-payment handling | Missing | Billing |
+| 30 days' notice of a price increase | Not needed yet | Billing says existing subscribers keep their agreed price. A notice must be built before raising it. |
+| 30 days' notice of terms changes | Missing | The draft terms promise it |
+| Failed payments | Being built | Plan continues for 7 days and the email gives the date |
+| Refunds | Being built, by hand | Ending a plan does not refund automatically. Staff must refund unused time whenever the terms promise it. |
+| GST wording | Being built | Off until `GST_REGISTERED` is set. Legal name and ABN come from Stripe. |
 | No card surcharge | Drafted | Terms promise it |
 | Observation time and store shown with a price | Done | Emails include the time. SMS does not, though it links to the page. |
 | Uncertain prices not shown as confirmed | Done | `lib/format.ts` and its tests |
