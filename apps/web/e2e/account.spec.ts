@@ -37,7 +37,8 @@ test("two-step sign-in, data download and account deletion", async ({ page }) =>
 test("every page fits a phone and has one main heading", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 800 }); const u = await makeUser({ trial: true }); await signIn(page, u.email); await expect(page).toHaveURL(/dashboard/); const errors: string[] = []; page.on("console", (m) => { if (m.type() === "error") errors.push(`${page.url()}: ${m.text()}`); });
   for (const p of ["/", "/pricing", "/help", "/bot", "/legal/terms", "/legal/privacy", "/dashboard", "/products", "/products/add", "/compare", "/history", "/alerts", "/notifications", "/subscription", "/settings", "/support"]) {
-    await page.goto(p); expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${p} is too wide`).toBeLessThanOrEqual(0); expect(await page.getByRole("heading", { level: 1 }).count(), p).toBe(1);
+    // The loading placeholder has no heading, so this waits for the real page before measuring it.
+    await page.goto(p); await expect(page.getByRole("heading", { level: 1 }), p).toHaveCount(1); expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${p} is too wide`).toBeLessThanOrEqual(0);
   }
   expect(errors).toEqual([]);
 });
