@@ -1,0 +1,34 @@
+{
+  "type": "module",
+  "name": "price-track-pro",
+  "private": true,
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "db:start": "supabase start -x studio,imgproxy,edge-runtime,logflare,vector,realtime,storage-api,postgres-meta,supavisor",
+    "db:stop": "supabase stop",
+    "db:reset": "supabase db reset",
+    "dev:web": "pnpm --filter @ptp/web dev",
+    "dev:extractor": "pnpm --filter @ptp/extractor dev",
+    "dev:worker": "pnpm --filter @ptp/worker dev",
+    "typecheck": "pnpm -r typecheck",
+    "test": "vitest run --project engine --project extractor --project web",
+    "test:db": "vitest run --project db --project worker",
+    "test:e2e": "pnpm --filter @ptp/web test:e2e",
+    "build": "pnpm -r build",
+    "admin:bootstrap": "tsx scripts/bootstrap-admin.ts"
+  },
+  "devDependencies": {
+    "@supabase/supabase-js": "^2.121.0",
+    "@types/node": "^22.0.0",
+    "@types/pg": "^8.20.0",
+    "esbuild": "^0.28.0",
+    "pg": "^8.20.0",
+    "supabase": "3.7.0",
+    "tsx": "^4.23.0",
+    "typescript": "~5.9.3",
+    "vitest": "^5.1.2"
+  }
+}
