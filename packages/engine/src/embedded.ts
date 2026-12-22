@@ -95,20 +95,30 @@ function priceOf(v: unknown, shopifyCents: boolean): number | null {
   return parsePriceValue(v);
 }
 
+/** Shopify's own product objects give prices as whole cents: 3995 means $39.95. */
+function isShopifyProduct(n: Json, variants: Json[]): boolean {
+  const named = "handle" in n || (typeof n.gid === "string" && n.gid.startsWith("gid://shopify/Product/"));
+  return named && variants.length > 0 && (typeof n.price === "number" || typeof variants[0]!.price === "number");
+}
+
 export interface EmbeddedData { candidates: PriceCandidate[]; variants: VariantOption[]; identity: ProductIdentity | null }
 
 export function readEmbedded(blobs: { label: string; body: unknown }[], page: ProductIdentity, source: SignalSource): EmbeddedData {
   const out: EmbeddedData = { candidates: [], variants: [], identity: null };
   if (!page.name && !page.sku && !page.gtins.length) return out;
+  // Variants read together with their Shopify product. Alone they do not show that they are in cents.
+  const handled = new WeakSet<Json>();
   for (const blob of blobs) {
     for (const n of objects(blob.body)) {
-      const id = nodeIdentity(n);
-      if (!id.name && !id.sku && !id.gtins.length) continue;
-      if (!isPageProduct(id, page)) continue;
-      out.identity ??= id;
-      // Shopify's product.js gives whole cents as integers, together with these keys.
-      const shopify = Array.isArray(n.variants) && "handle" in n && (typeof n.price === "number" || typeof (n.variants[0] as Json)?.price === "number");
+      if (handled.has(n)) continue;
       const variants = Array.isArray(n.variants) ? n.variants.filter(isObj) : [];
+      const shopify = isShopifyProduct(n, variants);
+      if (shopify) for (const v of variants) handled.add(v);
+      // Shopify's page analytics object ("meta.product") names only the variants, not the product.
+      const ids = [nodeIdentity(n), ...(shopify ? variants.map(nodeIdentity) : [])].filter((i) => i.name || i.sku || i.gtins.length);
+      const id = ids.find((i) => isPageProduct(i, page));
+      if (!id) continue;
+      out.identity ??= id;
       const currency = normaliseCurrency(n.currency ?? n.currencyCode ?? n.priceCurrency ?? (isObj(n.price) ? n.price.currency ?? n.price.currencyCode : null));
       const push = (node: Json, key: string | null, path: string) => {
         for (const [k, v] of Object.entries(node)) {
@@ -137,7 +147,10 @@ export function readEmbedded(blobs: { label: string; body: unknown }[], page: Pr
           if (!out.variants.some((x) => x.key === key))
             out.variants.push({ key, label: text(v.title ?? v.name ?? v.public_title) ?? key, amountCents: cents, stock: v.available === true ? "in_stock" : v.available === false ? "out_of_stock" : "unknown" });
         }
-      } else push(n, null, "");
+      } else {
+        push(n, null, "");
+        if (shopify && variants[0]) push(variants[0], null, "variants.");
+      }
     }
   }
   // A sale price beside a plain price means the plain one is the usual price.
