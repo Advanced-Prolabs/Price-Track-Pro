@@ -76,7 +76,7 @@ export class FakeStripe {
     const sub = this.get("subscriptions", ref), item = sub.items.data[0];
     if (sub.cancel_at_period_end) { Object.assign(sub, { status: "canceled", ended_at: now() }); await this.send("customer.subscription.deleted", sub); return null; }
     const sched = sub.schedule ? this.get("schedules", sub.schedule) : null, next = sched?.phases[1];
-    if (next) { item.price = this.get("prices", next.items[0].price); sched!.status = "released"; sub.schedule = null; }
+    if (next) { sub.default_tax_rates = next.default_tax_rates || []; item.price = this.get("prices", next.items[0].price); sched!.status = "released"; sub.schedule = null; }
     item.current_period_start = item.current_period_end; item.current_period_end += length(item.price.recurring.interval);
     const ok = this.bank === "approve", inv = this.bill(sub, this.due(sub), "subscription_cycle", ok); sub.status = ok ? "active" : "past_due";
     await this.send("customer.subscription.updated", sub); await this.send(ok ? "invoice.paid" : "invoice.payment_failed", inv);
@@ -121,6 +121,7 @@ export class FakeStripe {
       const s = this.get("subscriptions", b!), show = (x: Obj) => { const e: string[] = [...(q.expand ?? []), ...(f.expand ?? [])]; return { ...x, ...(e.includes("schedule") && x.schedule ? { schedule: this.get("schedules", x.schedule) } : {}), ...(e.includes("latest_invoice") && x.latest_invoice ? { latest_invoice: this.get("invoices", x.latest_invoice) } : {}) }; };
       if (method === "GET") return show(s);
       if (method === "DELETE") { Object.assign(s, { status: "canceled", canceled_at: now(), ended_at: now() }); void this.send("customer.subscription.deleted", s); return s; }
+      if (f.default_tax_rates !== undefined) s.default_tax_rates = f.default_tax_rates || [];
       if (f.cancel_at_period_end !== undefined) { if (s.schedule) throw new Refusal(400, "subscription_managed_by_schedule"); s.cancel_at_period_end = f.cancel_at_period_end === "true"; s.canceled_at = s.cancel_at_period_end ? now() : null; s.cancel_at = s.cancel_at_period_end ? s.items.data[0].current_period_end : null; }
       if (f.items) {
         if (s.schedule) throw new Refusal(400, "subscription_managed_by_schedule");
@@ -135,7 +136,7 @@ export class FakeStripe {
       const x = this.get("schedules", b);
       if (c === "release") { x.status = "released"; this.get("subscriptions", x.subscription).schedule = null; return x; }
       const [p0, p1] = f.phases; if (Number(p0.start_date) !== x.phases[0].start_date) throw new Refusal(400, "invalid_start_date");
-      x.phases = [{ ...p0, start_date: Number(p0.start_date), end_date: Number(p0.end_date) }, { ...p1, start_date: Number(p0.end_date), end_date: Number(p0.end_date) + length(p1.duration.interval) }]; return x;
+      this.get("subscriptions", x.subscription).default_tax_rates = p0.default_tax_rates || []; x.phases = [{ discounts: [], ...p0, start_date: Number(p0.start_date), end_date: Number(p0.end_date) }, { discounts: [], ...p1, start_date: Number(p0.end_date), end_date: p1.duration ? Number(p0.end_date) + length(p1.duration.interval) : Number(p1.end_date) }]; return x;
     }
     if (a === "invoices") return b === "create_preview" ? { object: "invoice", amount_due: Math.max(0, this.prorated(this.get("subscriptions", f.subscription), f.subscription_details.items[0].price, Number(f.subscription_details.proration_date))) } : this.get("invoices", b!);
     if (a === "invoice_payments") return this.list([...this.table("invoices").values()].filter((i) => (q.invoice ? i.id === q.invoice : i.pi === q.payment.payment_intent) && (!q.status || i.status === q.status)).map((i) => { const pi = this.get("payment_intents", i.pi); return { id: `inpay_${i.id}`, object: "invoice_payment", invoice: i.id, status: i.status, payment: { type: "payment_intent", payment_intent: q.expand ? { ...pi, latest_charge: pi.latest_charge ? this.get("charges", pi.latest_charge) : null } : pi.id } }; }));

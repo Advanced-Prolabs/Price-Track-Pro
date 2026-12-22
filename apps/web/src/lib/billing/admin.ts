@@ -1,4 +1,5 @@
 import "server-only";
+import { gstRegistered } from "./gst";
 import { payments, billingDb, PLAN_FIELDS } from "./index";
 import { BillingError, type CouponTerms, type PlanTerms } from "./provider";
 import { syncInvoice, syncSubscription } from "./sync";
@@ -45,5 +46,18 @@ export const cancelProviderSubscription = (o: { subscriptionId: string; atPeriod
 export const resyncSubscription = (subscriptionId: string) => run(async (pay, db) => {
   const s = await one<{ provider_subscription_id: string }>(db.from("subscriptions").select("provider_subscription_id").eq("id", subscriptionId).eq("source", "provider").maybeSingle(), "subscription");
   await syncSubscription(db, pay, s.provider_subscription_id);
+});
+/** Call after the business's GST registration changes. Safe to run again: it sets every running subscription to the current answer. */
+export const syncGstSetting = () => run(async (pay, db) => {
+  const gst = await gstRegistered(db), failed: string[] = [];
+  let last = "00000000-0000-0000-0000-000000000000";
+  for (;;) {
+    const rows = await one<{ id: string; provider_subscription_id: string }[]>(db.from("subscriptions").select("id,provider_subscription_id").eq("source", "provider").eq("provider", pay.name).in("status", ["active", "past_due", "incomplete"]).gt("id", last).order("id").limit(100), "subscriptions");
+    if (!rows.length) break;
+    last = rows.at(-1)!.id;
+    // A few at a time, to stay inside the provider's rate limit.
+    for (let n = 0; n < rows.length; n += 5) await Promise.all(rows.slice(n, n + 5).map((r) => pay.setGst(r.provider_subscription_id, gst).catch((e) => { console.error("billing gst", r.id, e); failed.push(r.id); })));
+  }
+  if (failed.length) throw new Error(`${failed.length} subscriptions could not be updated. Run it again.`);
 });
 export const providerHealth = () => run(async (pay) => { await pay.health(); });

@@ -8,7 +8,8 @@ import { admin, anon, db, makeListing, makeUser, watch } from "./helpers";
 
 const fake = new FakeStripe("whsec_test"); let pay: StripeProvider, hook: http.Server, failNext = 0;
 type U = Awaited<ReturnType<typeof makeUser>>;
-const env = (gst = "true") => ({ STRIPE_SECRET_KEY: "sk_test_fake", STRIPE_WEBHOOK_SECRET: "whsec_test", STRIPE_API_BASE: fake.url, GST_REGISTERED: gst });
+let gst = true;
+const env = () => ({ STRIPE_SECRET_KEY: "sk_test_fake", STRIPE_WEBHOOK_SECRET: "whsec_test", STRIPE_API_BASE: fake.url });
 beforeAll(async () => {
   await fake.start(); pay = stripeFromEnv(env())!;
   // Does what app/api/webhooks/stripe/route.ts does.
@@ -21,7 +22,7 @@ beforeAll(async () => {
   await new Promise((r) => hook.once("listening", r));
   fake.webhookUrl = `http://127.0.0.1:${(hook.address() as { port: number }).port}/`;
 });
-beforeEach(() => { fake.bank = "approve"; fake.down = false; failNext = 0; });
+beforeEach(() => { fake.bank = "approve"; gst = true; fake.down = false; failNext = 0; });
 afterAll(async () => { hook.closeAllConnections(); hook.close(); await fake.stop(); await db.end(); });
 
 const plan = async (code: string) => (await db.query(`select * from subscription_plans where code = $1`, [code])).rows[0] as PlanTerms;
@@ -29,7 +30,7 @@ const row = async (u: U) => (await db.query(`select s.*, p.code from subscriptio
 const entitled = async (u: U) => (await u.client.rpc("my_entitlement")).data as { source: string; plan: { code: string } } | null;
 const titles = async (u: U) => (await db.query(`select title from notification_events where user_id = $1 order by created_at`, [u.id])).rows.map((r) => r.title as string);
 const checkout = async (u: U, code: string, coupon: Parameters<StripeProvider["startCheckout"]>[0]["coupon"] = null, customerId: string | null = null) =>
-  (await pay.startCheckout({ userId: u.id, email: u.email, customerId, plan: await plan(code), coupon, agreementId: crypto.randomUUID(), terms: "terms", successUrl: "http://x/ok", cancelUrl: "http://x/no" })).split("/").pop()!;
+  (await pay.startCheckout({ userId: u.id, email: u.email, customerId, plan: await plan(code), coupon, agreementId: crypto.randomUUID(), terms: "terms", gst, successUrl: "http://x/ok", cancelUrl: "http://x/no" })).split("/").pop()!;
 const buy = async (u: U, code: string, coupon?: Parameters<typeof checkout>[2]) => fake.pay(await checkout(u, code, coupon));
 const settled = (f: () => Promise<unknown>) => expect.poll(f, { timeout: 5000 });
 
@@ -44,8 +45,16 @@ describe("starting a plan", () => {
     expect(fake.table("customers").get(sub.customer)!.invoice_settings.custom_fields).toEqual([{ name: "Document", value: "Tax invoice" }]);
   });
   it("mentions no GST until the business is registered", async () => {
-    const u = await makeUser(), plain = stripeFromEnv(env("false"))!, was = pay; pay = plain;
-    try { const { sub } = await buy(u, "basic"); expect(sub.default_tax_rates).toEqual([]); expect(fake.table("customers").get(sub.customer)!.invoice_settings.custom_fields).toBe(""); expect((await db.query(`select gst_cents from invoices where user_id = $1`, [u.id])).rows[0].gst_cents).toBe(0); } finally { pay = was; }
+    const u = await makeUser(); gst = false; const { sub } = await buy(u, "basic");
+    expect(sub.default_tax_rates).toEqual([]); expect(fake.table("customers").get(sub.customer)!.invoice_settings.custom_fields).toBe(""); expect((await db.query(`select gst_cents from invoices where user_id = $1`, [u.id])).rows[0].gst_cents).toBe(0);
+  });
+  it("adds GST to a running plan, even with a change waiting, and takes it off again", async () => {
+    const u = await makeUser(); gst = false; const { sub } = await buy(u, "pro"), basic = await plan("basic"), heading = () => fake.table("customers").get(sub.customer)!.invoice_settings.custom_fields;
+    await pay.setGst(sub.id, true); expect((await fake.renew(sub.id))).toMatchObject({ total: 999, total_taxes: [{ amount: 91 }] }); expect(heading()).toEqual([{ name: "Document", value: "Tax invoice" }]);
+    await pay.setGst(sub.id, false); expect((await fake.renew(sub.id))!.total_taxes).toEqual([]); expect(heading()).toBe("");
+    // The stand-in moves dates ahead of the clock when it renews, so the waiting change is tried on a fresh plan.
+    const v = await makeUser(), b = await buy(v, "pro"); await pay.changePlan(b.sub.id, basic, await pay.previewChange(b.sub.id, basic), crypto.randomUUID()); await pay.setGst(b.sub.id, true);
+    expect(await fake.renew(b.sub.id)).toMatchObject({ total: 499, total_taxes: [{ amount: 45 }] }); expect((await row(v)).code).toBe("basic");
   });
   it("gives nothing before payment", async () => { const u = await makeUser(); await checkout(u, "pro"); expect(await entitled(u)).toBeNull(); expect(await row(u)).toBeUndefined(); });
   it("keeps only one payment page open and refuses a second plan", async () => {

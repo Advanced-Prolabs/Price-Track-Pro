@@ -10,14 +10,15 @@ Set these on the website (Vercel), for production only once the sandbox checks b
 |---|---|
 | `STRIPE_SECRET_KEY` | Stripe Dashboard, Developers, API keys. Use a sandbox key on staging and a live key in production. |
 | `STRIPE_WEBHOOK_SECRET` | Created with the webhook below. It starts with `whsec_`. |
-| `GST_REGISTERED` | `true` only once the business is registered for GST. Otherwise leave it out. |
 | `SUPABASE_SECRET_KEY`, `NEXT_PUBLIC_APP_URL` | Already needed by the site. Payment does not open without the first. |
 
 Staging and production need separate databases. A sandbox customer saved in the database does not exist in live mode.
 
+Fill in the real business details in the admin area too. With a live Stripe key, new sales stay closed while those details are placeholders. GST registration is part of the same details: until it is on, no page or invoice mentions GST.
+
 In Stripe:
 
-1. Complete the business profile: legal name, ABN, support email, and the ABN under invoice settings so that it prints on invoices.
+1. Complete the business profile: legal name, ABN, support email (the same as in the admin area, because Stripe prints its own copy on invoices), and the ABN under invoice settings so that it prints on invoices.
 2. Add a webhook to `https://<site>/api/webhooks/stripe` with these events: `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.pending_update_applied`, `customer.subscription.pending_update_expired`, `invoice.finalized`, `invoice.paid`, `invoice.payment_failed`, `invoice.payment_action_required`, `invoice.updated`, `invoice.voided`, `invoice.marked_uncollectible`, `charge.refunded`, `refund.created`, `refund.updated`, `refund.failed`, `charge.dispute.created`.
 3. Under subscription settings, choose to cancel a subscription when all payment retries have failed.
 4. Do not add a card surcharge.
@@ -59,4 +60,4 @@ Check these in a Stripe sandbox before going live:
 - Payments not reaching the site: look for rows in `payment_events` where `processed_at` is null, read `error`, fix the cause, then resend the event from the Stripe Dashboard.
 - One customer looks wrong: `resyncSubscription` copies their state from Stripe again.
 - A leaked key: roll it in Stripe, update Vercel, redeploy. Do the same for the webhook secret.
-- Becoming registered for GST later: set `GST_REGISTERED=true`, then add the GST rate in Stripe to each existing subscription. New ones get it automatically.
+- GST registration changed: the admin form runs `syncGstSetting`, which updates every running subscription. If it reports a failure, save the form again. Invoices already issued do not change.

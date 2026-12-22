@@ -8,13 +8,13 @@ test.beforeEach(async () => { await fake("bank?does=approve"); });
 
 test("a customer subscribes, upgrades, moves down, cancels and changes their mind", async ({ page }) => {
   const u = await start(page); await page.goto("/subscription"); await page.getByRole("link", { name: "Choose Basic" }).click();
-  await expect(page.getByText("Charged today")).toBeVisible(); await expect(page.getByText(/I agree to pay \$4\.99 today for the Basic plan, then \$4\.99 every month, including GST\. This is a subscription contract\. It renews automatically/)).toBeVisible();
+  await expect(page.getByText("Charged today")).toBeVisible(); await expect(page.getByText(/I agree to pay \$4\.99 today for the Basic plan, then \$4\.99 every month\. This is a subscription contract\. It renews automatically/)).toBeVisible();
   await page.getByRole("button", { name: "Continue to payment" }).click(); await expect(page).toHaveURL(/confirm/); // The box must be ticked first.
   await page.getByRole("checkbox").check(); await page.getByRole("button", { name: "Continue to payment" }).click();
   await expect(page.getByRole("heading", { name: "Test payment page" })).toBeVisible(); await expect(page.getByText(/I agree to pay \$4\.99/)).toBeVisible();
   await page.getByRole("link", { name: "Go back" }).click(); await expect(page.getByText("Nothing was charged")).toBeVisible();
   await page.goto("/subscription/confirm?plan=basic"); await page.getByRole("checkbox").check(); await page.getByRole("button", { name: "Continue to payment" }).click(); await page.getByRole("button", { name: "Pay", exact: true }).click();
-  await expect(page.getByText("Your plan has started")).toBeVisible(); await expect(page.getByText("You're on the Basic plan at $4.99 a month.")).toBeVisible(); await expect(page.getByText(/\$4\.99 \(GST \$0\.45\), paid/)).toBeVisible();
+  await expect(page.getByText("Your plan has started")).toBeVisible(); await expect(page.getByText("You're on the Basic plan at $4.99 a month.")).toBeVisible(); await expect(page.getByText(/\$4\.99, paid/)).toBeVisible();
   expect((await mail(u.email, /Basic plan has started/)).Text).toContain("cancel at any time");
 
   await page.getByRole("link", { name: "Choose Premium" }).click(); await page.getByRole("checkbox").check(); await page.getByRole("button", { name: "Pay $15 and change" }).click();
@@ -39,6 +39,6 @@ test("shows a discount before the customer agrees, and fits a phone", async ({ p
   await start(page); await page.goto("/subscription/confirm?plan=pro"); await page.getByLabel("Discount code").fill("WRONG"); await page.getByRole("button", { name: "Apply" }).click(); await expect(page.getByText("isn't valid")).toBeVisible();
   await page.getByLabel("Discount code").fill(code); await page.getByRole("button", { name: "Apply" }).click(); await expect(page.getByText(/I agree to pay \$7\.99 today/)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
-  await page.getByRole("checkbox").check(); await page.getByRole("button", { name: "Continue to payment" }).click(); await page.getByRole("button", { name: "Pay", exact: true }).click(); await expect(page.getByText(/\$7\.99 \(GST/)).toBeVisible();
+  await page.getByRole("checkbox").check(); await page.getByRole("button", { name: "Continue to payment" }).click(); await page.getByRole("button", { name: "Pay", exact: true }).click(); await expect(page.getByText(/\$7\.99, paid/)).toBeVisible();
 });
 test("payment needs a sign-in", async ({ page }) => { await page.goto("/subscription/confirm?plan=pro"); await expect(page).toHaveURL(/\/login/); });
