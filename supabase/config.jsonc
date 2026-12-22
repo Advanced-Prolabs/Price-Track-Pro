@@ -282,6 +282,11 @@
       //   "sender_name": "Admin"
       // },
 
+      // These links work in any browser. The default ones open only where they were asked for.
+      "template": {
+        "confirmation": { "subject": "Confirm your email address", "content_path": "./supabase/templates/confirmation.html" },
+        "recovery": { "subject": "Reset your password", "content_path": "./supabase/templates/recovery.html" }
+      },
       // Uncomment to customize email template
       // "template": {
       //   "invite": {
