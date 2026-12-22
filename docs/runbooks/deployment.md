@@ -9,6 +9,7 @@ Staging and production each get their own Supabase project, Vercel environment a
    - Site URL: the website address. Redirect URLs: `<website>/auth/confirm**`.
    - Confirm email on. Minimum password length 10. Leaked password check on (Pro plan).
    - Two-step sign-in with an authenticator app on. Phone sign-in off.
+   - Email templates: copy `supabase/templates/confirmation.html` and `recovery.html` into the "Confirm signup" and "Reset password" templates. The default links work only in the browser that asked for them.
    - Custom SMTP. The built-in sender is only for testing.
 3. Use the Pro plan for launch. The free plan pauses after a week without use and has no automatic backups.
 
