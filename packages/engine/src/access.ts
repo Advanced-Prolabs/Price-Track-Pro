@@ -5,7 +5,7 @@ export interface AccessVerdict { blocked: boolean; reason: FailureReason | null;
 const CHALLENGE = [
   /just a moment\.\.\./i, /attention required!? \| cloudflare/i, /verify (that )?you('| a)re (a )?human/i, /are you a (human|robot)/i,
   /pardon our interruption/i, /press (&|and) hold/i, /access to this page has been denied/i, /unusual traffic from your/i,
-  /enable javascript and cookies to continue/i, /please complete the security check/i,
+  /enable javascript and cookies to continue/i, /verify(ing)? your connection/i, /connection needs to be verified/i, /please enable js and disable any ad blocker/i, /request unsuccessful\. incapsula/i, /please complete the security check/i,
 ];
 const CHALLENGE_MARKUP = [
   /captcha-delivery\.com/i, /id=["']px-captcha/i, /_Incapsula_Resource/i, /cf-chl-|cdn-cgi\/challenge-platform\/h\//i, /id=["']challenge-(form|running|stage)/i, /sec-if-cpt-container|bm-verify/i,
@@ -33,6 +33,9 @@ export function assessAccess(page: Pick<PageSnapshot, "status" | "headers" | "ht
   if (/\/(login|signin|sign-in|account\/login)(\/|\?|$)/i.test(new URL(page.finalUrl).pathname)) return no("login_required", "redirected to sign in");
   return { blocked: false, reason: null, detail: "", retryAfterSeconds: retry };
 }
+
+/** The same test on what is on screen, so that waiting stops as soon as a store asks for a human check. */
+export const looksLikeChallenge = (title: string, text: string) => CHALLENGE.some((re) => re.test(title) || (text.length < 1500 && re.test(text)));
 
 export function parseRetryAfter(value: string | undefined, now = Date.now()): number | null {
   if (!value) return null;

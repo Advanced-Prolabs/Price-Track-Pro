@@ -14,6 +14,9 @@ export const db = new pg.Pool({ connectionString: env.DB_URL, max: 5 });
 export const admin = createClient(env.API_URL, env.SECRET_KEY, { auth: { persistSession: false } });
 export const anon = () => createClient(env.API_URL, env.PUBLISHABLE_KEY, { auth: { persistSession: false } });
 
+// These stores refused real visits, so they are held back. Nothing in these tests visits them, and most tests need an open store.
+await db.query(`update retailer_access_policies set access = 'unreviewed' where retailer_id in (select id from retailers where name in ('The Good Guys', 'Harvey Norman', 'Bing Lee')) and access = 'restricted'`);
+
 let n = 0;
 export async function makeUser(opts: { trial?: boolean; plan?: string; confirmed?: boolean; email?: string } = {}): Promise<{ id: string; email: string; client: SupabaseClient }> {
   const email = opts.email ?? `t${Date.now()}x${process.pid}x${n++}@example.test`;

@@ -1,0 +1,24 @@
+diff --git a/dist/index.d.ts b/dist/index.d.ts
+index c55fb099d336a6ce734af89296e6e9538ceafb7b..003eca725f53ce6a4d5b56ae3bc84c743bd8a78d 100644
+--- a/dist/index.d.ts
++++ b/dist/index.d.ts
+@@ -5,4 +5,5 @@ export * from "./manipulation.js";
+ export * from "./querying.js";
+ export * from "./stringify.js";
+ export * from "./traversal.js";
+-//# sourceMappingURL=index.d.ts.map
+\ No newline at end of file
++//# sourceMappingURL=index.d.ts.map/** Kept for css-select 5, which cheerio 1.2 still uses. Version 3 exported these too. */
++export { isTag, isCDATA, isText, isComment, isDocument, hasChildren } from "domhandler";
+diff --git a/dist/index.js b/dist/index.js
+index 6ad123e0a01223041414bdc70c94fc6e0815e1c2..2f897ad2ef83d3c5e9a1ece53ef3f5e2b108f351 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -5,4 +5,5 @@ export * from "./manipulation.js";
+ export * from "./querying.js";
+ export * from "./stringify.js";
+ export * from "./traversal.js";
+-//# sourceMappingURL=index.js.map
+\ No newline at end of file
++//# sourceMappingURL=index.js.map/** Kept for css-select 5, which cheerio 1.2 still uses. Version 3 exported these too. */
++export { isTag, isCDATA, isText, isComment, isDocument, hasChildren } from "domhandler";

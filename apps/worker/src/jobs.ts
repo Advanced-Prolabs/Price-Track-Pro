@@ -1,33 +1,41 @@
 import type pg from "pg";
 import { getDomain } from "tldts";
-import { adapterFor, backoffSeconds, canonicalUrl, emptyResult, isRetryable, type ExtractionResult } from "@ptp/engine";
+import { adapterFor, backoffSeconds, canonicalUrl, emptyResult, isRetryable, type Check, type ExtractionResult, type ObservationStatus } from "@ptp/engine";
+import { knowledgeOf, learn, refused, runAdapterTest, runDiscovery, runHumanPrice, type Insight, type Replayer, type SavedConfig } from "./intelligence";
 import { recordReading } from "./record";
 
-export interface Extraction { result: ExtractionResult; httpStatus: number | null; retryAfterSeconds: number | null }
-export type Extractor = (req: { url: string; variantKey: string | null; allowBrowser: boolean }) => Promise<Extraction>;
-export interface Job { id: string; kind: "preview" | "monitor" | "recheck"; listing_id: string | null; preview_id: string | null; retailer_id: string | null; attempts: number; max_attempts: number }
+export interface Extraction { result: ExtractionResult; httpStatus: number | null; retryAfterSeconds: number | null; insight?: Insight }
+export interface ExtractionRequest { url: string; variantKey: string | null; allowBrowser: boolean; saved?: SavedConfig | null; preferBrowser?: boolean; mode?: "check" | "discover" | "test"; knownCents?: number | null }
+export type Extractor = (req: ExtractionRequest) => Promise<Extraction>;
+export interface Job { id: string; kind: "preview" | "monitor" | "recheck" | "discover" | "adapter_test" | "human"; subject_id: string | null; payload: Record<string, unknown>; listing_id: string | null; preview_id: string | null; retailer_id: string | null; attempts: number; max_attempts: number }
 
 export async function inTx<T>(db: pg.Pool, fn: (tx: pg.PoolClient) => Promise<T>): Promise<T> {
   const tx = await db.connect();
   try { await tx.query("begin"); const r = await fn(tx); await tx.query("commit"); return r; } catch (e) { await tx.query("rollback").catch(() => {}); throw e; } finally { tx.release(); }
 }
 
-interface Policy { may_check: boolean; allow_browser: boolean; blocked_until: Date | null; enabled: boolean; retailer_id: string; name: string }
-const policyFor = async (db: pg.Pool | pg.PoolClient, where: string, v: string): Promise<Policy | undefined> =>
+export interface Policy { may_check: boolean; allow_browser: boolean; blocked_until: Date | null; enabled: boolean; retailer_id: string; name: string }
+export const policyFor = async (db: pg.Pool | pg.PoolClient, where: string, v: string): Promise<Policy | undefined> =>
   (await db.query(`select ap.*, private.may_check(ap.access) as may_check, r.name, coalesce(ra.enabled, true) as enabled from retailers r join retailer_access_policies ap on ap.retailer_id = r.id left join retailer_adapters ra on ra.retailer_id = r.id where ${where}`, [v])).rows[0];
 const byDomain = (db: pg.Pool | pg.PoolClient, domain: string) => policyFor(db, "r.id = (select retailer_id from retailer_domains where domain = $1)", domain);
 
 /** Runs one claimed job to a final state. Safe to call twice for the same job. */
-export async function runJob(db: pg.Pool, job: Job, extract: Extractor, now = () => new Date()): Promise<void> {
+export async function runJob(db: pg.Pool, job: Job, extract: Extractor, now = () => new Date(), replay?: Replayer): Promise<void> {
   try {
-    if (job.kind === "preview") await runPreview(db, job, extract, now); else await runCheck(db, job, extract, now);
+    switch (job.kind) {
+      case "preview": await runPreview(db, job, extract, now); break;
+      case "discover": await runDiscovery(db, job, extract, replay); break;
+      case "adapter_test": await runAdapterTest(db, job, extract, replay); break;
+      case "human": await runHumanPrice(db, job, now); break;
+      default: await runCheck(db, job, extract, now);
+    }
   } catch (e) {
     // Nothing was recorded: the transaction rolled back. Try again later, or give up visibly.
     await retryOrBury(db, job, `internal: ${(e as Error).message}`.slice(0, 500), true);
   }
 }
 
-async function retryOrBury(db: pg.Pool, job: Job, error: string, final: boolean): Promise<boolean> {
+export async function retryOrBury(db: pg.Pool, job: Job, error: string, final: boolean): Promise<boolean> {
   if (job.attempts < job.max_attempts) {
     await db.query(`update monitoring_jobs set status = 'queued', run_at = now() + make_interval(secs => $2), locked_by = null, locked_until = null, last_error = $3 where id = $1 and status = 'running'`, [job.id, job.kind === "preview" ? 3 : backoffSeconds(job.attempts), error]);
     return true;
@@ -35,7 +43,7 @@ async function retryOrBury(db: pg.Pool, job: Job, error: string, final: boolean)
   if (final) {
     await db.query(`update monitoring_jobs set status = 'dead', finished_at = now(), last_error = $2, locked_until = null where id = $1`, [job.id, error]);
     if (job.preview_id) await db.query(`update url_previews set status = 'failed', result = '{"reason":"internal"}', finished_at = now() where id = $1 and status = 'pending'`, [job.preview_id]);
-    if (job.listing_id) await db.query(`update product_listings set consecutive_failures = consecutive_failures + 1, next_check_at = now() + interval '1 day' where id = $1`, [job.listing_id]);
+    if (job.listing_id && job.kind !== "human") await db.query(`update product_listings set consecutive_failures = consecutive_failures + 1, next_check_at = now() + interval '1 day' where id = $1`, [job.listing_id]);
   }
   return false;
 }
@@ -46,28 +54,26 @@ async function runCheck(db: pg.Pool, job: Job, extract: Extractor, now: () => Da
   if (!policy || !policy.may_check || !policy.enabled) {
     await db.query(`update monitoring_jobs set status = 'cancelled', finished_at = now(), last_error = 'retailer switched off' where id = $1`, [job.id]); return;
   }
-  const x = await extract({ url: l.url, variantKey: l.variant_key || null, allowBrowser: policy.allow_browser });
+  const known = await knowledgeOf(db, policy.retailer_id);
+  const x = await extract({ url: l.url, variantKey: l.variant_key || null, allowBrowser: policy.allow_browser, saved: known.saved, preferBrowser: known.preferBrowser });
   if (isRetryable(x.result.reason) && x.result.amountCents === null && (await retryOrBury(db, job, x.result.reason!, false))) return;
   await inTx(db, async (tx) => {
     const rec = await recordReading(tx, { listingId: job.listing_id!, jobId: job.id, result: x.result, now: now(), retryAfterSeconds: x.retryAfterSeconds });
-    await finish(tx, job, x, policy.retailer_id, rec.assessment.status);
+    await finish(tx, job, x, policy.retailer_id, rec.assessment.status, rec.assessment.checks);
   });
 }
 
-async function finish(tx: pg.PoolClient, job: Job, x: Extraction, retailerId: string, status: string) {
+async function finish(tx: pg.PoolClient, job: Job, x: Extraction, retailerId: string, status: ObservationStatus, checks: Check[] = [], listingId = job.listing_id) {
   const r = x.result, bad = ["extraction_failed", "blocked"].includes(status), method = r.method ?? "static";
   await tx.query(`update monitoring_jobs set status = $2, finished_at = now(), locked_until = null, result_status = $3, duration_ms = $4, last_error = $5, listing_id = coalesce(listing_id, $6), retailer_id = $7 where id = $1`,
     [job.id, status === "extraction_failed" && isRetryable(r.reason) ? "dead" : bad ? "failed" : "succeeded", status, r.durationMs, r.reason, job.listing_id, retailerId]);
   await tx.query(`insert into extraction_metrics as m values ($1, ($6::timestamptz at time zone 'Australia/Sydney')::date, $2, $3, 1, $4, $5) on conflict (retailer_id, day, method, status) do update set runs = m.runs + 1, total_ms = m.total_ms + excluded.total_ms, total_confidence = m.total_confidence + excluded.total_confidence`, [retailerId, method, status, r.durationMs, r.confidence.score, new Date()]);
   if (bad || status === "price_changed_unexpectedly" || status === "unverified")
-    await tx.query(`insert into extraction_diagnostics (job_id, listing_id, url, final_url, http_status, reason, detail) values ($1,$2,$3,$4,$5,$6,$7)`, [job.id, job.listing_id, r.url, r.finalUrl, x.httpStatus, r.reason, JSON.stringify({ candidates: r.candidates, confidence: r.confidence, notes: r.notes, product: r.product })]);
+    await tx.query(`insert into extraction_diagnostics (job_id, listing_id, url, final_url, http_status, reason, detail) values ($1,$2,$3,$4,$5,$6,$7)`, [job.id, job.listing_id, r.url, r.finalUrl, x.httpStatus, r.reason, JSON.stringify({ candidates: r.candidates, confidence: r.confidence, notes: r.notes, product: r.product, checks, adapter: `${r.adapterId} ${r.adapterVersion}`, method: r.method, readiness: x.insight?.readiness ?? null, browser_ms: x.insight?.browserMs ?? null })]);
   await tx.query(bad ? `update retailer_adapters set last_failure_at = now(), last_failure_reason = $2 where retailer_id = $1` : `update retailer_adapters set last_success_at = now(), version = $2 where retailer_id = $1`, [retailerId, bad ? r.reason : r.adapterVersion]);
   // A refusal applies to the whole site, so every product there waits.
-  if (status === "blocked" && ["rate_limited", "challenge", "access_denied"].includes(r.reason ?? "")) {
-    const secs = r.reason === "rate_limited" ? Math.max(x.retryAfterSeconds ?? 3600, 600) : 86_400;
-    await tx.query(`update retailer_access_policies set blocked_until = greatest(blocked_until, now() + make_interval(secs => $2)) where retailer_id = $1`, [retailerId, secs]);
-    await tx.query(`insert into security_events (kind, severity, detail) values ('retailer_refused_access', 'warning', $1)`, [JSON.stringify({ retailer_id: retailerId, reason: r.reason })]);
-  }
+  if (status === "blocked") await refused(tx, retailerId, r.reason, x.retryAfterSeconds, r.url);
+  await learn(tx, { jobId: job.id, retailerId, listingId, x, status, checks });
 }
 
 async function runPreview(db: pg.Pool, job: Job, extract: Extractor, now: () => Date) {
@@ -89,11 +95,14 @@ async function runPreview(db: pg.Pool, job: Job, extract: Extractor, now: () => 
   const known = (await db.query(`select * from product_listings where url = $1 and variant_key = $2`, [c.url, c.variantKey])).rows[0];
   if (known?.last_confirmed_at && known.last_status === "confirmed" && now().getTime() - known.last_confirmed_at.getTime() < 6 * 3_600_000) return end("ready", await summary(db, known.id, null), known.id);
 
-  const x = await extract({ url: c.url, variantKey: c.variantKey || null, allowBrowser: policy?.allow_browser ?? true });
+  const store = policy ? await knowledgeOf(db, policy.retailer_id) : null;
+  const x = await extract({ url: c.url, variantKey: c.variantKey || null, allowBrowser: policy?.allow_browser ?? true, saved: store?.saved, preferBrowser: store?.preferBrowser });
   const r = x.result;
   if (isRetryable(r.reason) && r.amountCents === null && (await retryOrBury(db, job, r.reason!, false))) return;
   if (r.amountCents === null) {
     if (policy) await inTx(db, (tx) => finish(tx, job, x, policy!.retailer_id, r.status));
+    // A page that shows a product but no clear price, at a store nobody has added, is worth a person's look.
+    else if (["no_price", "ambiguous_price"].includes(r.reason ?? "") && r.product.name) await db.query(`select private.raise_task('new_store', $1, null, null, null, $2, $3, $4, $5)`, [`domain:${domain}`, domain, c.url, r.reason, JSON.stringify({ title: r.product.name })]);
     return end("failed", { reason: r.reason ?? "no_price", status: r.status, variants: r.variants.slice(0, 50), title: r.product.name, retailer: policy?.name ?? domain }, null);
   }
   const listingId = await inTx(db, async (tx) => {
@@ -105,12 +114,13 @@ async function runPreview(db: pg.Pool, job: Job, extract: Extractor, now: () => 
       await tx.query(`insert into retailer_access_policies (retailer_id) values ($1)`, [id]);
       await tx.query(`insert into retailer_adapters (retailer_id, adapter_id, version) values ($1, $2, $3)`, [id, adapterFor(c.url).id, r.adapterVersion]);
       policy = (await byDomain(tx, domain))!;
+      await tx.query(`select private.raise_task('new_store', $1, $2, null, null, $3, $4, null, '{}')`, [`store:${id}`, id, domain, c.url]);
     }
     const label = r.variants.find((o) => o.key === r.variantKey)?.label ?? null;
     const id = (await tx.query(`insert into product_listings (retailer_id, url, variant_key, variant_label, title) values ($1,$2,$3,$4,$5) on conflict (url, variant_key) do update set variant_label = excluded.variant_label returning id`, [policy.retailer_id, c.url, c.variantKey, label, r.product.name?.slice(0, 300)])).rows[0].id;
     const rec = await recordReading(tx, { listingId: id, jobId: job.id, result: r, now: now() });
     // The preview job keeps no listing until it ends, so it cannot collide with a scheduled check.
-    await finish(tx, job, x, policy.retailer_id, rec.assessment.status);
+    await finish(tx, job, x, policy.retailer_id, rec.assessment.status, rec.assessment.checks, id);
     return id as string;
   });
   await end("ready", await summary(db, listingId, r), listingId);

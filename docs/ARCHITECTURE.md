@@ -22,6 +22,16 @@ customer ─ website (Vercel) ─ Supabase (accounts, data, rules, job queue)
 
 **Stores can say no.** The extractor names itself honestly, follows robots.txt, and does not solve CAPTCHAs, rotate proxies or sign in. A refusal is recorded and pauses every check of that store for a day. An administrator can switch to reviewed stores only.
 
+**Store rules are learned, tested, then approved by a person.** After the first confirmed price at a store, one more visit suggests a configuration: price element, structured data paths, how long to wait. The tracker tests it on other products, and against known prices where there are any. A suggestion that ever contradicts a known price fails. A passing one waits for an administrator, who can also go back to an earlier version. Prices sent by customers are never used. Rules that aren't approved yet are used only in tests, and never write history.
+
+**One way to read a price, two ways to open the browser.** The automatic browser has no window. The visible one runs on a virtual screen inside the extractor, for a person settling an unclear price. Both use the same readiness checks, signals, confidence and history. The website never talks to the extractor: steps and pictures pass through Postgres, and the tracker relays them. There is one visible browser at a time.
+
+**The visible browser can look, not act.** It can scroll, click, go back and point at a price. It can't type, sign in, buy or open another site, and it closes when a store asks for a human check. It follows robots.txt and the store's spacing.
+
+**Checks follow need.** Each page is standard (24 hours), active (12), high interest (6) or event (3, for two days after a big change or a return to stock). A store's own limit and the customers' plans always win. When the daily browser minutes are used up, quiet pages wait. The first try uses no browser where a store's approved rules say that is enough.
+
+**Stores that change are noticed.** Page structure is stored as a fingerprint. Repeated failures at a store that used to work raise a task, start a new study of its pages and leave the old rules in place until a new version is approved.
+
 **Alerts fire once.** A rule fires on a confirmed price, then waits until the price moves away and back. Each message has a unique key. An SMS whose outcome is unknown is not repeated.
 
 ## Security
@@ -33,7 +43,11 @@ customer ─ website (Vercel) ─ Supabase (accounts, data, rules, job queue)
 - The `owner` plan has no limits and belongs to anyone with the super administrator role, and to accounts an administrator exempts from needing a plan. It can't be sold, granted or edited. Store rules and spacing between requests still apply.
 - `app_logs` strips email addresses, long numbers, query strings and keys before saving, keeps at most 100 rows a minute, and clears after 90 days.
 
+- Every browser visit starts empty and is thrown away. No cookies, passwords or sessions are stored, for stores or for customers. Pictures of failed readings are deleted after 14 days, and those of a visible session an hour after it ends. Up to 10 page copies per store that a person has confirmed are kept, to test new rules against.
+- Redirects are checked before the browser follows them, so a store page can't lead it to another site or an internal address.
+
 ## Limits today
 
 - One database claims jobs, so throughput is bounded by `max_concurrent_jobs` and store delays. It has not been load tested.
-- OCR, AI help and entry of a price by a person are not built.
+- OCR and AI help are not built. The place for AI is to suggest a configuration, which would go through the same tests and approval.
+- Reading a real page takes about 6 to 7 seconds of browser time and 1.2 MB (Appliances Online). Visits that need no browser are far cheaper.
