@@ -8,7 +8,7 @@ import { dispatch, SendError, toEmail, toSms, type Message } from "../src/notify
 import { quietUntil } from "../src/record";
 
 afterAll(() => db.end());
-const drill = { ...emptyIdentity(), name: "Makita DHP486Z Drill", brand: "Makita", model: "DHP486Z" };
+const drill = { ...emptyIdentity(), name: "Makita DHP484T Drill", brand: "Makita", model: "DHP484T" };
 const reading = (cents: number | null, x: Partial<ExtractionResult> = {}): ExtractionResult => emptyResult("https://www.jbhifi.com.au/products/d", cents === null ? "extraction_failed" : "confirmed", cents === null ? "no_price" : null,
   { amountCents: cents, currency: cents === null ? null : "AUD", product: drill, stock: "in_stock", method: "static", confidence: { score: 60, signals: [], agreement: 15, penalties: [] }, ...x });
 const say = (r: ExtractionResult, retry: number | null = null): Extractor => async (q) => ({ result: { ...r, url: q.url }, httpStatus: 200, retryAfterSeconds: retry });
@@ -83,7 +83,7 @@ describe("tracking any link", () => {
   const state = (m: string) => one(`select mp.name, l.current_cents, l.last_status, l.last_reason, r.name as store, l.next_check_at < now() + interval '6 minutes' as soon from monitored_products mp join monitored_listings ml on ml.monitored_product_id = mp.id join product_listings l on l.id = ml.listing_id join retailers r on r.id = l.retailer_id where mp.id = $1`, m);
   it("follows a page at a store nobody has added, with no second step", async () => {
     const u = await makeUser({ trial: true }), s = site(), v = await track(u, `https://www.${s}/p/hammer-drill?utm_source=x`, say(reading(24900))); expect(v.status).toBe("accepted"); expect(v.result.tracked).toBe(v.monitored_id);
-    expect(await state(v.monitored_id)).toEqual({ name: "Makita DHP486Z Drill", current_cents: 24900, last_status: "confirmed", last_reason: null, store: s, soon: true });
+    expect(await state(v.monitored_id)).toEqual({ name: "Makita DHP484T Drill", current_cents: 24900, last_status: "confirmed", last_reason: null, store: s, soon: true });
     const again = await track(u, `https://www.${s}/p/hammer-drill`, say(reading(24900))); expect(again.monitored_id).toBe(v.monitored_id); expect(await count(`select 1 from monitored_products where user_id = $1`, u.id)).toBe(1);
   });
   it("compares the page data with the browser on the first look", async () => {
