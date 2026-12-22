@@ -4,16 +4,16 @@ import pg from "pg";
 import { emptyResult } from "@ptp/engine";
 import { runJob, type Extraction, type Extractor, type Job } from "./jobs";
 import { dispatch, providersFromEnv } from "./notify";
+import { databaseSsl } from "./ssl";
 
 const need = (k: string) => { const v = process.env[k]; if (!v) throw new Error(`${k} is required`); return v; };
-const version = process.env.APP_VERSION?.slice(0, 40) || null;
+const version = (process.env.APP_VERSION ?? process.env.RENDER_GIT_COMMIT)?.slice(0, 40) || null;
 /** Warnings and errors also go to the admin area's log. A failure to save one stays in the console only. */
 const log = (level: "info" | "warn" | "error", msg: string, extra: object = {}) => {
   console.log(JSON.stringify({ level, msg, at: new Date().toISOString(), ...extra }));
   if (level !== "info") db.query(`insert into app_logs (source, level, message, version, detail) values ('tracker', $1, $2, $3, $4)`, [level, msg, version, JSON.stringify(extra)]).catch(() => {});
 };
-const local = /127\.0\.0\.1|localhost/.test(need("DATABASE_URL"));
-const db = new pg.Pool({ connectionString: need("DATABASE_URL"), max: Number(process.env.DB_POOL ?? 8), ssl: local ? undefined : process.env.DATABASE_CA ? { ca: process.env.DATABASE_CA } : { rejectUnauthorized: process.env.DATABASE_SSL_VERIFY !== "false" } });
+const db = new pg.Pool({ connectionString: need("DATABASE_URL"), max: Number(process.env.DB_POOL ?? 8), ssl: databaseSsl(need("DATABASE_URL"), process.env) });
 db.on("error", (e) => log("error", "database connection lost", { error: e.message }));
 const extractorUrl = need("EXTRACTOR_URL"), token = need("EXTRACTOR_TOKEN"), appUrl = need("APP_URL").replace(/\/$/, "");
 const slots = Number(process.env.WORKER_SLOTS ?? 4), id = `${process.env.HOSTNAME ?? "worker"}-${randomUUID().slice(0, 8)}`, startedAt = new Date();
