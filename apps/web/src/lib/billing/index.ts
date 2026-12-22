@@ -1,6 +1,7 @@
 import "server-only";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import type { PaymentProvider } from "./provider";
+import { businessDetails, mayCharge } from "./gst";
 import { stripeFromEnv } from "./stripe";
 
 let provider: PaymentProvider | null | undefined;
@@ -8,6 +9,11 @@ let provider: PaymentProvider | null | undefined;
 export function payments(): PaymentProvider | null {
   if (provider === undefined) provider = process.env.SUPABASE_SECRET_KEY ? stripeFromEnv(process.env) : null;
   return provider;
+}
+/** Whether new plans can be sold. Customers who already pay can still manage their plan when this is false. */
+export async function salesOpen(): Promise<boolean> {
+  const pay = payments();
+  return pay !== null && (!pay.live || mayCharge(true, await businessDetails(billingDb())));
 }
 /** Writes billing records. Give it only what the provider itself reported, never what a customer sent. */
 export const billingDb = supabaseAdmin;

@@ -17,15 +17,19 @@ export interface ChangePreview { kind: "now" | "at_renewal"; dueCents: number; s
 
 export interface PaymentProvider {
   readonly name: string;
+  /** True when real cards are charged. */
+  readonly live: boolean;
   health(): Promise<{ live: boolean }>;
   /** Makes sure the provider sells this plan at exactly this price. Returns its price id. */
   ensurePrice(plan: PlanTerms): Promise<string>;
   ensureCoupon(coupon: CouponTerms, currency: string): Promise<string>;
-  startCheckout(o: { userId: string; email: string; customerId: string | null; plan: PlanTerms; coupon: CouponTerms | null; agreementId: string; terms: string; successUrl: string; cancelUrl: string }): Promise<string>;
+  startCheckout(o: { userId: string; email: string; customerId: string | null; plan: PlanTerms; coupon: CouponTerms | null; agreementId: string; terms: string; gst: boolean; successUrl: string; cancelUrl: string }): Promise<string>;
   finishedCheckout(sessionId: string, userId: string): Promise<string | null>;
   previewChange(ref: string, plan: PlanTerms, prorationDate?: number): Promise<ChangePreview>;
   /** Returns an address when the bank wants the customer to approve the payment first. */
   changePlan(ref: string, plan: PlanTerms, preview: ChangePreview, key: string): Promise<{ payUrl: string | null }>;
+  /** Puts GST on a running subscription's future invoices, or takes it off. The price stays the same. */
+  setGst(ref: string, gst: boolean): Promise<void>;
   keepPlan(ref: string): Promise<void>;
   cancel(ref: string, atPeriodEnd: boolean): Promise<void>;
   cardUpdateUrl(customerId: string, returnUrl: string): Promise<string>;
