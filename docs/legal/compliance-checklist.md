@@ -1,6 +1,6 @@
 # Compliance checklist
 
-Draft for legal review. Checked against the code at commit `195f778` on 22 December 2026. Other parts of the app are still being built, so recheck before launch.
+Draft for legal review. Checked against the code at commit `39f153c`, with the admin and billing work joined, on 22 December 2026. Recheck before launch.
 
 **Status:** **Done** = in the code and confirmed by reading it. **Drafted** = written, awaiting a lawyer. **Missing** = not in the code. **Owner** = a business decision or action.
 
@@ -18,7 +18,7 @@ Draft for legal review. Checked against the code at commit `195f778` on 22 Decem
 | 8 | Supplier data agreements accepted (Supabase, Vercel, Render, Resend, Twilio, Stripe) | Owner | Owner |
 | 9 | Website functions run in Sydney | Set in `vercel.json`. Confirm after deployment. | Hosting |
 | 10 | Sign-up says 18 or over and gives a short privacy notice | Done. Add the business name when known. | App |
-| 11 | Subscription facts shown beside the Subscribe button, and online cancellation | Being built on the billing branch. Check it when merged. | Billing |
+| 11 | Subscription facts shown beside the Subscribe button, and online cancellation | Done in code: `/subscription/confirm` and `/subscription`. Not yet tried with a real Stripe account. | Owner |
 | 12 | GST registration decided; prices and invoices match it | Owner | Owner, Billing |
 | 13 | Breach plan names filled in and practised | Drafted | Owner |
 | 14 | Paid database plan with daily backups | Owner | Owner |
@@ -37,7 +37,7 @@ Do not open SMS until 4, 5 and 6 are done. Do not open payments until 11 and 12 
 | Encryption in transit | Done | HTTPS is enforced by header. Certificates come from the hosts. |
 | Encryption at rest | Relies on Supabase | Confirm in its agreement |
 | Staff access limited, with two-step sign-in | Done | `private.has_permission`; `admin_requires_mfa` is on |
-| Staff changes recorded and unchangeable | Partly | The log cannot be edited. Staff screens are still being built. |
+| Staff changes recorded and unchangeable | Done | Every admin change needs a reason and goes to a log that cannot be edited |
 | Download my data | Done | `export_my_data`. Sign-in records and the coded email are given on request. |
 | Correct my data | Partly | No self-service email change |
 | Delete my account | Done | The text of support messages and match reports is cleared too |
@@ -45,7 +45,7 @@ Do not open SMS until 4, 5 and 6 are done. Do not open payments until 11 and 12 
 | Supplier register and overseas assessment | Drafted | [data-register.md](data-register.md) |
 | Privacy request steps | Drafted | [privacy-requests.md](privacy-requests.md) |
 | Breach plan | Drafted | [breach-response.md](breach-response.md) |
-| Incident log | Missing | Suggested to the admin area |
+| Incident log | Done | `privacy_incidents`, in the admin legal page. Names of affected people must not go in it. |
 
 ## Terms and consent
 
@@ -79,9 +79,9 @@ Do not open SMS until 4, 5 and 6 are done. Do not open payments until 11 and 12 
 | Price after the trial shown first | Done | Welcome and pricing pages |
 | 30 days' notice of a price increase | Not needed yet | Billing says existing subscribers keep their agreed price. A notice must be built before raising it. |
 | 30 days' notice of terms changes | Missing | The draft terms promise it |
-| Failed payments | Being built | Plan continues for 7 days and the email gives the date |
-| Refunds | Being built, by hand | Ending a plan does not refund automatically. Staff must refund unused time whenever the terms promise it. |
-| GST wording | Being built | Off until `GST_REGISTERED` is set. Legal name and ABN come from Stripe. |
+| Failed payments | Done | The plan continues for 7 days and the email gives the date. No late fee. |
+| Refunds | Done, by hand | Ending a plan does not refund automatically. Staff must refund unused time whenever the terms promise it. |
+| GST wording | Done | Off until GST registration is set in the business details, which needs real details first. Stripe prints its own copy of the name and ABN, so set both. |
 | No card surcharge | Drafted | Terms promise it |
 | Observation time and store shown with a price | Done | Emails include the time. SMS does not, though it links to the page. |
 | Uncertain prices not shown as confirmed | Done | `lib/format.ts` and its tests |
@@ -94,7 +94,7 @@ Do not open SMS until 4, 5 and 6 are done. Do not open payments until 11 and 12 
 | Identifies itself | Done | `PriceTrackPro` with a contact page |
 | Follows robots.txt | Done | Checked before each page and redirect, refreshed daily |
 | Stops when refused; no CAPTCHA solving or disguise | Done | `packages/engine/src/access.ts` |
-| Can switch a store off or slow it down | Done in the database | Staff screen being built |
+| Can switch a store off or slow it down | Done | Admin retailers page |
 | Contact address for stores | Missing | `/bot` explains robots.txt but gives no email |
 | Store images not shown | Done | Address stored, image not displayed |
 

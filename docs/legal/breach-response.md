@@ -54,6 +54,6 @@ Find the cause, fix it, add a test, and update this plan and the data register.
 
 ## Incident record
 
-Keep one for every incident, including those that did not need notice. Store it privately with limited access, **not in this repository**. Do not include names of the people affected.
+Keep one for every incident, including those that did not need notice. Use the incident log on the admin legal page, **not this repository**. Do not include names of the people affected.
 
 > Reference · Found at · Contained at · What happened · Kinds of information · Number of people · Assessment due (found + 30 days) · Decision and reasons · OAIC told at · People told at · Cause · Fixes · Closed by and when
