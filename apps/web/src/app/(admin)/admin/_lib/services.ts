@@ -1,0 +1,16 @@
+import { ago } from "@/lib/format";
+import { bytes, count, seconds } from "./text";
+import type { Health } from "./types";
+export type State = "ok" | "warn" | "bad" | "off";
+export const LABEL = { ok: "Working", warn: "Check this", bad: "Problem", off: "Not set up" }, TONE = { ok: "ok", warn: "warn", bad: "bad", off: "plain" } as const;
+export interface Service { name: string; state: State; text: string }
+/** Judges each part of the service from what it last reported. `pay` is left out where asking the payment provider would slow the page. */
+export function services(h: Health, took: number, pay?: { ok: true } | { ok: false; message: string }): Service[] {
+  const live = h.workers.filter((w) => w.online), late = h.queue.oldest_ready_at ? (Date.now() - Date.parse(h.queue.oldest_ready_at)) / 60_000 : 0, ch = (c: string) => h.notifications.find((n) => n.channel === c) ?? { sent: 0, failed: 0, late: 0 }, email = live.find((w) => w.stats.email)?.stats.email, sms = live.find((w) => w.stats.sms)?.stats.sms, used = h.database.connections / h.database.max_connections;
+  const msg = (on: string | null | undefined, c: ReturnType<typeof ch>): State => (!live.length ? "bad" : !on ? "off" : c.failed > c.sent ? "bad" : c.failed || c.late ? "warn" : "ok");
+  return [
+    { name: "Website", state: "ok", text: `Version ${process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? "local"}${process.env.VERCEL_ENV ? `, ${process.env.VERCEL_ENV}` : ""}` }, { name: "Database", state: used > 0.85 ? "bad" : took > 3000 || used > 0.7 ? "warn" : "ok", text: `Answered in ${seconds(took)}. ${h.database.connections} of ${h.database.max_connections} connections. Postgres ${h.database.version}` },
+    { name: "Queue", state: h.queue.stuck ? "bad" : late > 15 || h.queue.dead_24h > 20 ? "warn" : "ok", text: `${count(h.queue.ready)} due, ${h.queue.running} running, ${h.queue.stuck} stuck. ${count(h.queue.dead_24h)} gave up in 24 hours` }, { name: "Scheduler", state: !live.length ? "bad" : !h.scheduler.enabled || h.scheduler.overdue ? "warn" : "ok", text: `${h.scheduler.enabled ? "On" : "Switched off in Configuration"}. ${count(h.scheduler.overdue)} pages late. Last queued a check ${h.scheduler.last_queued_at ? ago(h.scheduler.last_queued_at) : "never"}` },
+    { name: "Trackers", state: live.length ? "ok" : "bad", text: live.length ? `${live.length} running` : "None running, so prices aren't checked and messages aren't sent" }, { name: "Email", state: msg(email, ch("email")), text: email ? `Through ${email}. ${count(ch("email").sent)} sent and ${count(ch("email").failed)} failed in 24 hours` : "No email provider reported by a running tracker" }, { name: "SMS", state: msg(sms, ch("sms")), text: sms ? `Through ${sms}. ${count(ch("sms").sent)} sent and ${count(ch("sms").failed)} failed in 24 hours` : "No SMS provider reported by a running tracker" },
+    ...(pay ? [{ name: "Payments", state: !pay.ok ? "off" : h.payments.unprocessed ? "bad" : h.payments.errors_7d ? "warn" : "ok", text: !pay.ok ? pay.message : `Last notice ${h.payments.last_event_at ? ago(h.payments.last_event_at) : "not received yet"}. ${count(h.payments.unprocessed)} waiting, ${count(h.payments.errors_7d)} errors in 7 days` } satisfies Service] : []), { name: "Storage", state: "ok", text: `${bytes(h.database.bytes)} used in the database. No other file storage is used` }];
+}

@@ -8,6 +8,7 @@ const ERRORS: Record<string, string> = {
   not_retryable: "This can't be run again.", check_not_possible: "A check is already queued, or this store is switched off or refusing checks.", not_cancellable: "Only a waiting scheduled check can be cancelled.", not_aud: "Only Australian dollar prices can be approved.", setting_locked: "This setting can't be changed here.",
   no_such_account: "No confirmed account has that email address.", lawyer_required: "Enter the name of the lawyer who approved this version.", bad_version: "Use a version such as 1.0, without “draft”.", version_used: "That version was already published. Use a new number.",
   bad_abn: "That ABN isn't valid. Check the 11 digits against the ABN record.", gst_needs_details: "Replace all the made-up details before turning GST on.", business_placeholder: "The business details in Configuration are still made up. Replace them first, because the documents show them.",
+  administrator_account: "This person is an administrator. Remove their role in Security and audit first.", cancel_plan_first: "Cancel their paid plan first, so they aren't charged again.", email_mismatch: "That isn't the email address on this account.", bad_email: "Enter a valid email address.", email_taken: "Another account uses that email address.", owner_plan: "The owner's free access can't be sold, granted or changed.", limit_products: "Their plan has no room for another active product.", limit_listings: "This product has more stores than their plan allows.", no_active_plan: "They need an active plan or trial first.",
   incident_incomplete: "Something is missing. A decision needs reasons, a notified breach needs the date the OAIC was told, and a log entry can only be closed after a decision.", incident_closed: "This entry is closed and can't be changed.", rate_limited: "Too many tries for this customer today.",
 };
 export const adminError = (m: string | undefined | null) => ERRORS[m ?? ""] ?? "That didn't work. Try again, and check System health if it keeps happening.";
@@ -40,3 +41,12 @@ export const percent = (part: number, whole: number) => whole ? `${Math.round((p
 export const count = (n: number | null | undefined) => (n ?? 0).toLocaleString("en-AU");
 export const PAGE = 50;
 export const pageOf = (v: string | undefined) => Math.min(Math.max(Math.trunc(Number(v)) || 1, 1), 10_000);
+
+/** What Supabase's sign-in log calls each event. */
+export const SIGN_IN: Record<string, string> = { login: "Signed in", logout: "Signed out", user_signedup: "Created an account", user_confirmation_requested: "Asked for a confirmation email", user_recovery_requested: "Asked for a password reset", user_updated_password: "Changed their password", user_modified: "Account changed", user_deleted: "Account deleted", user_repeated_signup: "Tried to register again", user_reauthenticate_requested: "Asked for a security code", factor_in_progress: "Started setting up two-step sign-in", challenge_created: "Asked for a two-step code", verification_attempted: "Entered a two-step code", factor_deleted: "Removed two-step sign-in", generate_recovery_codes: "Created recovery codes" };
+/** Browser and system from the text a browser sends. A guess, good enough to recognise a device. */
+export function deviceName(ua: string | null): string {
+  if (!ua) return "Unknown device"; const pick = (l: [RegExp, string][]) => l.find(([r]) => r.test(ua))?.[1];
+  const b = pick([[/Edg\//, "Edge"], [/OPR\//, "Opera"], [/SamsungBrowser/, "Samsung Internet"], [/Firefox|FxiOS/, "Firefox"], [/Chrome|CriOS/, "Chrome"], [/Safari/, "Safari"]]), o = pick([[/iPhone|iPad/, "iPhone or iPad"], [/Android/, "Android"], [/Windows/, "Windows"], [/Mac OS X/, "Mac"], [/Linux/, "Linux"]]);
+  return b && o ? `${b} on ${o}` : b ?? o ?? "Unknown device";
+}
