@@ -21,11 +21,11 @@ Follows the owner's Master Implementation Directive of 22 December 2026 (project
 | Plans and limits | Tested | Prices are suggestions |
 | Opting out without signing in, end dates for old records | Tested | Periods need the lawyer's view |
 | Dashboard, comparisons, history, notifications, support | Tested | |
-| Payments, invoices, refunds, coupons | In progress elsewhere | Tables are ready |
-| Admin control centre | In progress elsewhere | Roles and audit log are ready |
-| Terms, privacy and compliance drafts | In progress elsewhere | Needs an Australian-qualified lawyer |
+| Payments, invoices, refunds, coupons | Tested with a stand-in | Needs Stripe. Never tried against Stripe itself |
+| Admin control centre | Tested | Six roles and an audit log |
+| Terms, privacy and compliance drafts | Written, not approved | Needs an Australian-qualified lawyer |
 | Hosting files and automatic checks | Written | Images build and start here, not deployed |
-| Staging and production | Not started | Needs hosting accounts |
+| Staging and production | Production database installed | The website, tracker and reader need hosting accounts. No staging yet |
 | Error tracking, load tests, accessibility audit | Not started | |
 | OCR, AI help, price entry by a person | Not started | |
 
