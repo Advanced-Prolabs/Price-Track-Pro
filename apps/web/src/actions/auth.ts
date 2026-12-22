@@ -59,3 +59,12 @@ export async function startTrial(_: FormState, f: FormData): Promise<FormState> 
   const { error } = await db.rpc("activate_trial");
   return error ? { message: friendly(error.message) } : { ok: true, to: "/products/add" };
 }
+export async function acceptLegal(_: FormState, f: FormData): Promise<FormState> {
+  if (f.get("accept") !== "on") return { message: "Tick the box to accept and continue." };
+  const { error } = await (await supabase()).rpc("accept_legal"); return error ? { message: friendly(error.message) } : { ok: true, to: "/dashboard" };
+}
+/** Works signed out. The token in the link says who is asking. */
+export async function unsubscribe(_: FormState, f: FormData): Promise<FormState> {
+  const { data, error } = await (await supabase()).rpc("unsubscribe", { p_token: String(f.get("t")), p_kind: String(f.get("k")) });
+  return error || !data ? { message: "This link isn't complete. Copy the whole link from the message, or change this in Account settings." } : { ok: true, message: "Done. You won't get these messages any more." };
+}

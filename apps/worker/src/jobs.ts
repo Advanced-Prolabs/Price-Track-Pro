@@ -12,9 +12,9 @@ export async function inTx<T>(db: pg.Pool, fn: (tx: pg.PoolClient) => Promise<T>
   try { await tx.query("begin"); const r = await fn(tx); await tx.query("commit"); return r; } catch (e) { await tx.query("rollback").catch(() => {}); throw e; } finally { tx.release(); }
 }
 
-interface Policy { access: string; allow_browser: boolean; blocked_until: Date | null; enabled: boolean; retailer_id: string; name: string }
+interface Policy { may_check: boolean; allow_browser: boolean; blocked_until: Date | null; enabled: boolean; retailer_id: string; name: string }
 const policyFor = async (db: pg.Pool | pg.PoolClient, where: string, v: string): Promise<Policy | undefined> =>
-  (await db.query(`select ap.*, r.name, coalesce(ra.enabled, true) as enabled from retailers r join retailer_access_policies ap on ap.retailer_id = r.id left join retailer_adapters ra on ra.retailer_id = r.id where ${where}`, [v])).rows[0];
+  (await db.query(`select ap.*, private.may_check(ap.access) as may_check, r.name, coalesce(ra.enabled, true) as enabled from retailers r join retailer_access_policies ap on ap.retailer_id = r.id left join retailer_adapters ra on ra.retailer_id = r.id where ${where}`, [v])).rows[0];
 const byDomain = (db: pg.Pool | pg.PoolClient, domain: string) => policyFor(db, "r.id = (select retailer_id from retailer_domains where domain = $1)", domain);
 
 /** Runs one claimed job to a final state. Safe to call twice for the same job. */
@@ -43,7 +43,7 @@ async function retryOrBury(db: pg.Pool, job: Job, error: string, final: boolean)
 async function runCheck(db: pg.Pool, job: Job, extract: Extractor, now: () => Date) {
   const l = (await db.query(`select url, variant_key, retailer_id from product_listings where id = $1`, [job.listing_id])).rows[0];
   const policy = await policyFor(db, "r.id = $1", l.retailer_id);
-  if (!policy || !["allowed", "unreviewed"].includes(policy.access) || !policy.enabled) {
+  if (!policy || !policy.may_check || !policy.enabled) {
     await db.query(`update monitoring_jobs set status = 'cancelled', finished_at = now(), last_error = 'retailer switched off' where id = $1`, [job.id]); return;
   }
   const x = await extract({ url: l.url, variantKey: l.variant_key || null, allowBrowser: policy.allow_browser });
@@ -82,7 +82,7 @@ async function runPreview(db: pg.Pool, job: Job, extract: Extractor, now: () => 
   const domain = getDomain(c.url);
   if (!domain) return end("failed", { reason: "unsafe_url" }, null);
   let policy = await byDomain(db, domain);
-  if (policy && (!["allowed", "unreviewed"].includes(policy.access) || !policy.enabled)) return end("failed", { reason: "policy_restricted", retailer: policy.name }, null);
+  if (policy ? !policy.may_check || !policy.enabled : !(await db.query(`select private.may_check('unreviewed') as ok`)).rows[0].ok) return end("failed", { reason: "policy_restricted", retailer: policy?.name ?? domain }, null);
   if (policy?.blocked_until && policy.blocked_until > new Date()) return end("failed", { reason: "blocked_recently", retailer: policy.name, until: policy.blocked_until }, null);
 
   // Somebody may already track this page. A recent shared reading saves the retailer a visit.
