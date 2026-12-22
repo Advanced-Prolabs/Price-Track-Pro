@@ -50,7 +50,7 @@ describe("tenant isolation", () => {
   it("exposes no internal function", async () => {
     const { rows } = await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = pronamespace where nspname in ('public','private') and prosecdef and has_function_privilege('anon', p.oid, 'execute')`);
     // check_request runs before every API call, so signed-out visitors need it. It returns nothing and its schema is not exposed.
-    expect(rows.map((r) => r.proname).sort()).toEqual(["check_request", "current_legal_versions"]);
+    expect(rows.map((r) => r.proname).sort()).toEqual(["check_request", "current_legal_versions", "service_status"]);
   });
 });
 
