@@ -22,11 +22,12 @@ Follows the owner's Master Implementation Directive of 22 December 2026 (project
 | Opting out without signing in, end dates for old records | Tested | Periods need the lawyer's view |
 | Dashboard, comparisons, history, notifications, support | Tested | |
 | Payments, invoices, refunds, coupons | Tested with a stand-in | Needs Stripe. Never tried against Stripe itself |
-| Admin control centre | Tested | Six roles and an audit log |
+| Admin control centre | Tested | Six roles, account access controls, logs, search and an audit log. The owner uses the app free, without a plan |
 | Terms, privacy and compliance drafts | Written, not approved | Needs an Australian-qualified lawyer |
 | Hosting files and automatic checks | Written | Images build and start here, not deployed |
 | Staging and production | Production database installed | The website, tracker and reader need hosting accounts. No staging yet |
-| Error tracking, load tests, accessibility audit | Not started | |
+| Error log for the website and trackers | Tested | In the admin area. The website needs `SUPABASE_SECRET_KEY` to save errors. No alert when errors rise |
+| Load tests, accessibility audit | Not started | |
 | OCR, AI help, price entry by a person | Not started | |
 
 ## Real store pages, 22 December 2026

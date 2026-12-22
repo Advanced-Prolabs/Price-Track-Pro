@@ -9,8 +9,8 @@ import { requireUser } from "@/lib/session";
 import type { Plan } from "@/lib/types";
 export const metadata: Metadata = { title: "Start your free trial" };
 export default async function Welcome() {
-  const { db, entitlement, user } = await requireUser();
-  if (entitlement) redirect("/dashboard");
+  const { db, entitlement, profile, user } = await requireUser();
+  if (entitlement || (profile.access_ends_at && new Date(profile.access_ends_at) <= new Date())) redirect("/dashboard");
   const [{ data: used }, { data: plans }] = await Promise.all([db.from("trial_records").select("ends_at").eq("user_id", user.id).maybeSingle(), db.from("subscription_plans").select("code,name,price_cents,max_products,min_interval_minutes,is_trial,sort_order").order("sort_order").returns<Plan[]>()]);
   const t = plans?.find((p) => p.is_trial), low = plans?.find((p) => !p.is_trial);
   if (used) return <><h1 className="text-2xl font-bold tracking-tight">Your free trial has ended</h1><p className="mt-2 text-muted">It ended on {date(used.ends_at)}. Nothing was charged.</p><Link href="/subscription" className="mt-5 inline-block font-semibold text-brand underline">See plans</Link></>;

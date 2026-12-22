@@ -4,7 +4,7 @@ services:
     name: ptp-extractor
     runtime: docker
     region: singapore
-    plan: standard
+    plan: 1c-2g
     dockerfilePath: ./apps/extractor/Dockerfile
     dockerContext: .
     autoDeployTrigger: checksPass
@@ -12,13 +12,13 @@ services:
       - { key: PORT, value: "8080" }
       - { key: BROWSER_SLOTS, value: "2" }
       - { key: CHROMIUM_SANDBOX, value: "true" }
-      - { key: BOT_INFO_URL, sync: false }
+      - { key: BOT_INFO_URL, value: "https://price-track-pro-web.vercel.app/bot" }
       - { key: EXTRACTOR_TOKEN, generateValue: true }
   - type: web # Only /health answers. It needs a public port for Render's health check.
     name: ptp-tracker
     runtime: docker
     region: singapore
-    plan: starter
+    plan: 0.5c-512mb
     dockerfilePath: ./apps/worker/Dockerfile
     dockerContext: .
     healthCheckPath: /health
@@ -28,11 +28,7 @@ services:
       - key: EXTRACTOR_TOKEN
         fromService: { type: pserv, name: ptp-extractor, envVarKey: EXTRACTOR_TOKEN }
       - { key: EXTRACTOR_URL, value: "http://ptp-extractor:8080" }
-      - { key: APP_URL, sync: false }
+      - { key: APP_URL, value: "https://price-track-pro-web.vercel.app" }
       - { key: DATABASE_URL, sync: false }
-      - { key: DATABASE_CA, sync: false }
-      - { key: EMAIL_FROM, sync: false }
-      - { key: RESEND_API_KEY, sync: false }
-      - { key: TWILIO_ACCOUNT_SID, sync: false }
-      - { key: TWILIO_AUTH_TOKEN, sync: false }
-      - { key: TWILIO_SENDER, sync: false }
+      # Email and SMS are added by hand in the dashboard once those accounts exist: EMAIL_FROM with
+      # RESEND_API_KEY or SMTP_URL, then TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_SENDER.

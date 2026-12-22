@@ -1,6 +1,6 @@
 # Compliance checklist
 
-Draft for legal review. Checked against the code at commit `39f153c`, with the admin and billing work joined, on 22 December 2026. Recheck before launch.
+Draft for legal review. Checked against the code at commit `2175df0` on 22 December 2026. Recheck before launch.
 
 **Status:** **Done** = in the code and confirmed by reading it. **Drafted** = written, awaiting a lawyer. **Missing** = not in the code. **Owner** = a business decision or action.
 
@@ -36,10 +36,12 @@ Do not open SMS until 4, 5 and 6 are done. Do not open payments until 11 and 12 
 | Each customer sees only their own records | Done | Row-level security in migration `000400` |
 | Encryption in transit | Done | HTTPS is enforced by header. Certificates come from the hosts. |
 | Encryption at rest | Relies on Supabase | Confirm in its agreement |
-| Staff access limited, with two-step sign-in | Done | `private.has_permission`; `admin_requires_mfa` is on |
+| Staff access limited by role | Done | `private.has_permission` |
+| Two-step sign-in for staff | Optional | Each administrator chooses. The owner can require it for all in Configuration (`admin_requires_mfa`). Consider requiring it before staff other than the owner get access |
+| Passwords set by staff | Done | The customer is told by email and, unless staff turn it off, must choose a new one at the next sign-in. Keep that on. |
 | Staff changes recorded and unchangeable | Done | Every admin change needs a reason and goes to a log that cannot be edited |
 | Download my data | Done | `export_my_data`. Sign-in records and the coded email are given on request. |
-| Correct my data | Partly | No self-service email change |
+| Correct my data | Partly | No self-service email change. Staff can change it from the customer's admin page. |
 | Delete my account | Done | The text of support messages and match reports is cleared too |
 | Retention periods | Partly | `private.apply_retention`. No end date for inactive accounts, invoices, payment events or the staff log. |
 | Supplier register and overseas assessment | Drafted | [data-register.md](data-register.md) |
@@ -81,6 +83,7 @@ Do not open SMS until 4, 5 and 6 are done. Do not open payments until 11 and 12 
 | 30 days' notice of terms changes | Missing | The draft terms promise it |
 | Failed payments | Done | The plan continues for 7 days and the email gives the date. No late fee. |
 | Refunds | Done, by hand | Ending a plan does not refund automatically. Staff must refund unused time whenever the terms promise it. |
+| End date set on a paid account | Watch | It stops the plan early but does not cancel or refund it. Do both by hand. |
 | GST wording | Done | Off until GST registration is set in the business details, which needs real details first. Stripe prints its own copy of the name and ABN, so set both. |
 | No card surcharge | Drafted | Terms promise it |
 | Observation time and store shown with a price | Done | Emails include the time. SMS does not, though it links to the page. |

@@ -1,6 +1,6 @@
 # Data, retention and supplier register
 
-Draft for legal review. This describes what the code does at commit `39f153c`. Update it, and the privacy policy, whenever a table, supplier or region changes.
+Draft for legal review. This describes what the code does at commit `2175df0`. Update it, and the privacy policy, whenever a table, supplier or region changes.
 
 ## Personal information and how long it stays
 
@@ -20,6 +20,8 @@ Draft for legal review. This describes what the code does at commit `39f153c`. U
 | Payment events | `payment_events` | Never. The account link is removed. | Holds only the provider's reference |
 | Subscription agreement: wording, price, time | `billing_agreements` | Never. The name is removed. | Needs an end date. With invoices, it can still be matched to a person through Stripe, so treat it as personal information. |
 | Staff action log | `administrator_audit_logs` | Never. It cannot be changed. | Can include account number and old values. Do not write contact details to it. |
+| Changes to accounts, plans, trials and settings | `database_changes` | Daily job, 13 months | Holds account numbers. Names, mobile numbers, coded emails and payment references are hidden. |
+| Website and tracker errors | `app_logs` | Daily job, 90 days | Error text could still carry a personal detail. Check a sample before launch. |
 | Security events | `security_events` | 24 months | None |
 | Use counters, which can include a mobile number | `private.rate_limits` | Daily job, 2 days | None |
 | Failed-page diagnostics (mostly not personal) | `extraction_diagnostics` | Daily job, 30 days | None |

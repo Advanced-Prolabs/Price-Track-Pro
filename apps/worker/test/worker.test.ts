@@ -1,3 +1,5 @@
+import { X509Certificate } from "node:crypto";
+import { databaseSsl } from "../src/ssl";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { emptyIdentity, emptyResult, type ExtractionResult } from "@ptp/engine";
 import { db, makeListing, makeUser, watch } from "../../../tests/db/helpers";
@@ -94,6 +96,16 @@ describe("alerts", () => {
   it("works out quiet hours across midnight", () => {
     const at = (iso: string) => quietUntil(new Date(iso), "Australia/Sydney", "22:00:00", "07:00:00");
     expect(at("2027-01-10T12:30:00Z")?.toISOString()).toBe("2027-01-10T20:00:00.000Z"); expect(at("2027-01-10T02:00:00Z")).toBeNull();
+  });
+});
+
+describe("database certificate", () => {
+  it("checks Supabase against its own root and never skips the check", () => {
+    const ca = databaseSsl("postgresql://u:p@aws-0-ap-southeast-2.pooler.supabase.com:5432/postgres", {})!.ca!;
+    expect(new X509Certificate(ca).subject).toContain("Supabase Root 2021 CA");
+    expect(databaseSsl("postgresql://u:p@evil-supabase.com.example/db", {})).toEqual({ rejectUnauthorized: true });
+    expect(databaseSsl("postgresql://u:p@db.example.com/db", { DATABASE_CA: "x" })).toEqual({ ca: "x" }); expect(databaseSsl("postgresql://u:p@127.0.0.1:54322/db", {})).toBeUndefined();
+    expect(() => databaseSsl("postgresql://u:sec/ret@host:5432/db", {})).toThrow(/^DATABASE_URL is not a valid address/);
   });
 });
 

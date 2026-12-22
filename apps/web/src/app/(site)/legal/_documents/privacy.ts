@@ -13,7 +13,7 @@ export const privacy: LegalDocument = {
     { title: "Who we are", body: ["Price Track Pro is run by {{legal_name}} (ABN {{abn}}). For anything about privacy, email {{contact_email}}, write to {{address}}, or choose “My personal information” in [Help and support](/support). Ask us if you would like this policy in another format. It is free."] },
     { title: "What we collect", body: [
       { head: ["Information", "When and how"], rows: [
-        ["Email address, password and, if you give it, your name", "When you create an account. We store the password only in scrambled (hashed) form."],
+        ["Email address, password and, if you give it, your name", "When you create an account, or when our staff create one for you. Staff can also set a password for you, but cannot see one you chose. We store passwords only in scrambled (hashed) form."],
         ["Time zone, alert choices and quiet hours", "When you set them. The time zone starts as Sydney."],
         ["Mobile number", "Only if you set up SMS alerts. We text you a code to check that the number is yours."],
         ["Product links you add, the names you give them, your target prices and alert rules", "When you add or change a product. We remove common tracking codes from links before we save them for monitoring."],
@@ -43,7 +43,7 @@ export const privacy: LegalDocument = {
         ["Twilio", "Mobile number and the content of our SMS messages, if you use SMS", "United States and the phone networks that deliver the message"],
         ["Stripe", "Your email address, account number and card details, when online payment opens", "Australia, Ireland, the United States and other countries where Stripe works"],
       ] },
-      "Our own staff can see customer information only if their role needs it. They must use two-step sign-in, and we record the changes they make to accounts.",
+      "Our own staff can see customer information only if their role needs it. Two-step sign-in is available to them and recommended, and we record the changes they make to accounts.",
       "We may also give information to advisers who must keep it private, to a regulator, court or police when the law requires or allows it, or to a business that takes over the service. If the service is taken over, we tell you first.",
     ] },
     { title: "Information handled overseas", body: ["As the table shows, suppliers are likely to handle your information in the United States and Singapore. We take reasonable steps to make sure they protect it in line with the Australian Privacy Principles, including through our agreements with them. In most cases, we remain responsible under Australian law for what they do with it."] },
@@ -53,7 +53,7 @@ export const privacy: LegalDocument = {
       "If one of these seems wrong, ask us and a person will review it. We do not use artificial intelligence to make decisions about you.",
     ] },
     { title: "Cookies", body: ["We use only the cookies needed to sign you in and keep you signed in. We do not use advertising or analytics cookies. If you block our cookies, you can read the public pages but cannot sign in."] },
-    { title: "How we protect it", body: ["Information is encrypted while it travels between you and us, and our database supplier encrypts stored data. Rules in the database keep each customer’s records apart. You can turn on two-step sign-in in [Account settings](/settings), and administrators must use it. The part of our system that opens store pages has no access to customer records.", "No system is completely secure. If a data breach is likely to cause you serious harm, we will tell you and the Office of the Australian Information Commissioner as the law requires."] },
+    { title: "How we protect it", body: ["Information is encrypted while it travels between you and us, and our database supplier encrypts stored data. Rules in the database keep each customer’s records apart. You can turn on two-step sign-in in [Account settings](/settings), and our administrators can use it too. The part of our system that opens store pages has no access to customer records.", "No system is completely secure. If a data breach is likely to cause you serious harm, we will tell you and the Office of the Australian Information Commissioner as the law requires."] },
     { title: "How long we keep it", body: [
       { head: ["Information", "How long"], rows: [
         ["Your profile, products, rules, alerts, notifications and message history", "Until you delete the item, where you can, or your account. Alerts, notifications and message history are also removed after 13 months. We do not delete inactive accounts automatically."],
@@ -65,6 +65,8 @@ export const privacy: LegalDocument = {
         ["Coded form of your email address", "If you delete your account, we keep it until 24 months after your trial ended, so that the free trial cannot be used twice."],
         ["Invoices, payment records and the subscription agreement you accepted", "At least 5 years, for tax law and as proof of the agreement. If you delete your account, we remove your name and the link to it. They keep a payment provider reference."],
         ["Security records", "24 months"],
+        ["Records of changes to accounts, plans and trials", "13 months. They can include your account number, but not your name, email address or mobile number."],
+        ["Error records from the website and price checker", "90 days"],
         ["Records of staff actions", "They stay after you delete your account and can include your account number. They have no set end date yet."],
         ["Copies held by our email and SMS suppliers", "About 30 days for email. For SMS, 13 months or more unless we delete it sooner."],
         ["Shared price history", "Indefinitely. It is about products, not people."],

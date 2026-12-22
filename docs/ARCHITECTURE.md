@@ -26,9 +26,12 @@ customer ─ website (Vercel) ─ Supabase (accounts, data, rules, job queue)
 
 ## Security
 
-- Two-step sign-in is enforced by the API itself (`private.check_request`) as well as by pages. Administrators have no permissions without it.
+- Two-step sign-in is enforced by the API itself (`private.check_request`) as well as by pages. Anyone who has turned it on must finish it. Administrators choose whether to use it, unless the owner requires it for all (`admin_requires_mfa`).
 - Pages use a per-request script nonce and can't be framed.
 - Changes by administrators are written to a log that can't be edited or deleted.
+- Staff can send a reset link or require a new password or two-step sign-in. The owner can also set a password, when adding a person or later. It is stored only as a hash and never logged, and the person is asked to replace it unless the owner turns that off. A forced new password or two-step set-up is enforced by the pages, not by the API.
+- The `owner` plan has no limits and belongs to anyone with the super administrator role, and to accounts an administrator exempts from needing a plan. It can't be sold, granted or edited. Store rules and spacing between requests still apply.
+- `app_logs` strips email addresses, long numbers, query strings and keys before saving, keeps at most 100 rows a minute, and clears after 90 days.
 
 ## Limits today
 
