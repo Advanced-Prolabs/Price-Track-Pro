@@ -2,12 +2,12 @@
 
 Follows the owner's Master Implementation Directive of 22 December 2026 (project message `cmsg_01SMFDAZhUYJtyMtoGCXnX5BMCzUbyCvzKEF4Ngq19hPTw`), which is the authority if this summary differs.
 
-**Tested** means automated tests cover it with made-up shops, a local database and a local mailbox. No real store has been read yet.
+**Tested** means automated tests cover it with made-up shops, a local database and a local mailbox. Real stores were read once, on 22 December 2026: see below.
 
 | Area | Status | Notes |
 |---|---|---|
-| Price engine: several signals, confidence, statuses, unusual changes held | Tested | Accuracy on real stores is unknown |
-| Store adapters: JB Hi-Fi, The Good Guys, Harvey Norman, Bing Lee, Appliances Online | Written, not validated | Written from general knowledge of the sites |
+| Price engine: several signals, confidence, statuses, unusual changes held | Tested | Real pages: The Good Guys 6 of 6 confirmed, JB Hi-Fi 0 of 6 |
+| Store adapters: JB Hi-Fi, The Good Guys, Harvey Norman, Bing Lee, Appliances Online | The Good Guys and JB Hi-Fi tried once, the others never | JB Hi-Fi is switched off, see below |
 | robots.txt, refusals, CAPTCHA detection, honest identity | Tested | |
 | Protection from links to internal systems | Tested | |
 | Products, variants and matching across stores | Tested | |
@@ -24,7 +24,15 @@ Follows the owner's Master Implementation Directive of 22 December 2026 (project
 | Payments, invoices, refunds, coupons | In progress elsewhere | Tables are ready |
 | Admin control centre | In progress elsewhere | Roles and audit log are ready |
 | Terms, privacy and compliance drafts | In progress elsewhere | Needs an Australian-qualified lawyer |
-| Hosting files and automatic checks | Written | Images not built yet, not deployed |
+| Hosting files and automatic checks | Written | Images build and start here, not deployed |
 | Staging and production | Not started | Needs hosting accounts |
 | Error tracking, load tests, accessibility audit | Not started | |
 | OCR, AI help, price entry by a person | Not started | |
+
+## Real store pages, 22 December 2026
+
+Twelve product pages, one request about every 7 seconds, with our own user agent and robots.txt obeyed.
+
+- **The Good Guys:** 6 of 6 confirmed. Structured data and the visible text agreed. No person compared the prices with the site.
+- **JB Hi-Fi:** 0 of 6 confirmed, all held as "ambiguous price". Shopify's page analytics (`meta.product`) give prices in cents and the engine read them as dollars. Fixed, with sample pages that copy that structure. The fix has not been tried on the live site.
+- **JB Hi-Fi is switched off** (`retailer_access_policies.access = 'restricted'`). Its [rules for automated visitors](https://www.jbhifi.com.au/agents.md) require signed requests (Web Bot Auth). That needs our own domain, a published key and signing in the extractor. None of it is built.
