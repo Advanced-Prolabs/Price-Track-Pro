@@ -3,7 +3,7 @@ import { cache, type JSX } from "react";
 import { notFound, redirect } from "next/navigation";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ButtonLink, Empty } from "@/components/ui";
-import { getUser, needsSecondStep } from "@/lib/session";
+import { getUser, hasTemporaryPassword, needsSecondStep } from "@/lib/session";
 import { supabase } from "@/lib/supabase/server";
 
 export interface Me { roles: string[]; permissions: string[]; needs_second_step: boolean }
@@ -11,6 +11,7 @@ export const adminSession = cache(async () => {
   const user = await getUser(); if (!user) redirect("/login?next=/admin");
   const db = await supabase();
   if (await needsSecondStep(db, user)) redirect("/mfa?next=/admin");
+  if (hasTemporaryPassword(user)) redirect("/reset?first=1");
   const { data, error } = await db.rpc("admin_me"); if (error) throw new Error(error.message);
   // Someone without a role is told nothing about this area.
   if (!data) notFound();

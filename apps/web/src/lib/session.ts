@@ -14,11 +14,15 @@ export async function needsSecondStep(db: SupabaseClient, user: User): Promise<b
   return (await db.auth.getClaims()).data?.claims.aal !== "aal2";
 }
 
+/** Someone else made this account and has seen its password. The database clears the mark when it changes. */
+export const hasTemporaryPassword = (user: User) => user.app_metadata.temporary_password === true;
+
 export const requireUser = cache(async () => {
   const user = await getUser();
   if (!user) redirect("/login");
   const db = await supabase();
   if (await needsSecondStep(db, user)) redirect("/mfa");
+  if (hasTemporaryPassword(user)) redirect("/reset?first=1");
   const [{ data: profile }, { data: entitlement }] = await Promise.all([db.from("profiles").select("*").eq("id", user.id).maybeSingle<Profile>(), db.rpc("my_entitlement")]);
   if (!profile) redirect("/login");
   return { user, profile, entitlement: entitlement as Entitlement | null, db };
