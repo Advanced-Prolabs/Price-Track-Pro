@@ -1,0 +1,63 @@
+import { randomUUID } from "node:crypto";
+import http from "node:http";
+import pg from "pg";
+import { emptyResult } from "@ptp/engine";
+import { runJob, type Extraction, type Extractor, type Job } from "./jobs";
+import { dispatch, providersFromEnv } from "./notify";
+
+const need = (k: string) => { const v = process.env[k]; if (!v) throw new Error(`${k} is required`); return v; };
+const log = (level: string, msg: string, extra: object = {}) => console.log(JSON.stringify({ level, msg, at: new Date().toISOString(), ...extra }));
+const local = /127\.0\.0\.1|localhost/.test(need("DATABASE_URL"));
+const db = new pg.Pool({ connectionString: need("DATABASE_URL"), max: Number(process.env.DB_POOL ?? 8), ssl: local ? undefined : process.env.DATABASE_CA ? { ca: process.env.DATABASE_CA } : { rejectUnauthorized: process.env.DATABASE_SSL_VERIFY !== "false" } });
+db.on("error", (e) => log("error", "database connection lost", { error: e.message }));
+const extractorUrl = need("EXTRACTOR_URL"), token = need("EXTRACTOR_TOKEN"), appUrl = need("APP_URL").replace(/\/$/, "");
+const slots = Number(process.env.WORKER_SLOTS ?? 4), id = `${process.env.HOSTNAME ?? "worker"}-${randomUUID().slice(0, 8)}`, startedAt = new Date();
+const providers = providersFromEnv(process.env);
+let stopping = false, running = 0, done = 0, lastOk = Date.now();
+
+const extract: Extractor = async (req) => {
+  try {
+    const r = await fetch(`${extractorUrl}/v1/extract`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(req), signal: AbortSignal.timeout(110_000) });
+    if (!r.ok) throw new Error(`extractor HTTP ${r.status}`);
+    return (await r.json()) as Extraction;
+  } catch (e) { log("warn", "extractor unavailable", { error: (e as Error).message }); return { result: emptyResult(req.url, "extraction_failed", "server_error", { notes: ["extraction service unavailable"] }), httpStatus: null, retryAfterSeconds: null }; }
+};
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function slot() {
+  while (!stopping) {
+    let job: Job | undefined;
+    try { job = (await db.query(`select * from private.claim_job($1, 180)`, [id])).rows[0]; lastOk = Date.now(); } catch (e) { log("error", "claim failed", { error: (e as Error).message }); await pause(5000); }
+    if (!job) { await pause(1000 + Math.random() * 500); continue; }
+    running++;
+    const t = Date.now();
+    try { await runJob(db, job, extract); log("info", "job finished", { job: job.id, kind: job.kind, ms: Date.now() - t }); } catch (e) { log("error", "job failed", { job: job.id, error: (e as Error).message }); } finally { running--; done++; }
+  }
+}
+/** Repeats a task without overlapping itself. One worker at a time holds the named lock. */
+async function every(ms: number, name: string, fn: (c: pg.PoolClient) => Promise<unknown>, exclusive = true) {
+  while (!stopping) {
+    try {
+      const c = await db.connect();
+      try {
+        const ok = !exclusive || (await c.query(`select pg_try_advisory_lock(hashtext($1)) as ok`, [`task:${name}`])).rows[0].ok;
+        if (ok) try { await fn(c); } finally { if (exclusive) await c.query(`select pg_advisory_unlock(hashtext($1))`, [`task:${name}`]); }
+      } finally { c.release(); }
+    } catch (e) { log("error", `${name} failed`, { error: (e as Error).message }); }
+    await pause(ms);
+  }
+}
+const beat = () => db.query(`insert into worker_heartbeats values ($1, 'tracker', $2, $3, now(), $4) on conflict (worker_id) do update set last_seen_at = now(), stats = excluded.stats`,
+  [id, process.env.APP_VERSION ?? null, startedAt, JSON.stringify({ slots, running, done, email: providers.email?.name ?? null, sms: providers.sms?.name ?? null, rss_mb: Math.round(process.memoryUsage().rss / 1e6) })]);
+
+const health = http.createServer((_, res) => { const ok = Date.now() - lastOk < 60_000; res.writeHead(ok ? 200 : 503, { "content-type": "application/json" }); res.end(JSON.stringify({ ok, running, done })); }).listen(Number(process.env.PORT ?? 8081));
+for (const s of ["SIGTERM", "SIGINT"] as const) process.on(s, async () => { if (stopping) return; stopping = true; log("info", "stopping"); for (let i = 0; i < 120 && running; i++) await pause(1000); await db.query(`delete from worker_heartbeats where worker_id = $1`, [id]).catch(() => {}); health.close(); await db.end(); process.exit(0); });
+
+log("info", "tracker ready", { id, slots, email: providers.email?.name ?? "off", sms: providers.sms?.name ?? "off" });
+if (!providers.email) log("warn", "email is off: set EMAIL_FROM with RESEND_API_KEY or SMTP_URL");
+if (!providers.sms) log("warn", "SMS is off: set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_SENDER");
+for (let i = 0; i < slots; i++) void slot();
+void every(15_000, "heartbeat", beat, false);
+void every(30_000, "schedule", async (c) => { await c.query(`select private.recover_jobs()`); const n = (await c.query(`select private.enqueue_due_checks(500) as n`)).rows[0].n; if (n) log("info", "checks queued", { n }); });
+void every(3_000, "notify", () => dispatch(db, { ...providers, appUrl }), false);
+void every(3_600_000, "maintenance", async (c) => { await c.query(`select private.daily_maintenance()`); await c.query(`delete from worker_heartbeats where last_seen_at < now() - interval '7 days'`); });

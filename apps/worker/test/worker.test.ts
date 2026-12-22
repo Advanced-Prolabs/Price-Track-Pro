@@ -1,0 +1,135 @@
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { emptyIdentity, emptyResult, type ExtractionResult } from "@ptp/engine";
+import { db, makeListing, makeUser, watch } from "../../../tests/db/helpers";
+import { runJob, type Extractor, type Job } from "../src/jobs";
+import { dispatch, SendError, toEmail, type Message } from "../src/notify";
+import { quietUntil } from "../src/record";
+
+afterAll(() => db.end());
+const drill = { ...emptyIdentity(), name: "Makita DHP486Z Drill", brand: "Makita", model: "DHP486Z" };
+const reading = (cents: number | null, x: Partial<ExtractionResult> = {}): ExtractionResult => emptyResult("https://www.jbhifi.com.au/products/d", cents === null ? "extraction_failed" : "confirmed", cents === null ? "no_price" : null,
+  { amountCents: cents, currency: cents === null ? null : "AUD", product: drill, stock: "in_stock", method: "static", confidence: { score: 60, signals: [], agreement: 15, penalties: [] }, ...x });
+const say = (r: ExtractionResult, retry: number | null = null): Extractor => async (q) => ({ result: { ...r, url: q.url }, httpStatus: 200, retryAfterSeconds: retry });
+const job = async (listingId: string, x: Partial<Job> = {}) => (await db.query(`insert into monitoring_jobs (kind, listing_id, status, attempts, max_attempts) values ('monitor', $1, 'running', $2, $3) returning *`, [listingId, x.attempts ?? 1, x.max_attempts ?? 4])).rows[0] as Job;
+const check = async (listingId: string, r: ExtractionResult, retry: number | null = null) => { const j = await job(listingId); await runJob(db, j, say(r, retry)); return j; };
+const one = async (sql: string, ...v: unknown[]) => (await db.query(sql, v)).rows[0];
+const count = async (sql: string, ...v: unknown[]) => (await db.query(sql, v)).rowCount;
+const rule = (m: string, type: string, x: Record<string, unknown> = {}) => { const o: Record<string, unknown> = { monitored_product_id: m, type, cooldown_hours: 0, ...x }, k = Object.keys(o); return one(`insert into monitoring_rules (${k.join(",")}) values (${k.map((_, i) => `$${i + 1}`).join(",")}) returning id`, ...Object.values(o)); };
+beforeEach(async () => { await db.query(`update retailer_access_policies set blocked_until = null`); await db.query(`delete from monitoring_jobs`); });
+
+describe("recording prices", () => {
+  it("saves a confirmed price, history and the first tracked price", async () => {
+    const u = await makeUser({ plan: "pro" }), l = await makeListing({ cents: null }); const m = await watch(u.id, [l.listingId]);
+    await check(l.listingId, reading(100000)); await check(l.listingId, reading(90000));
+    expect(await one(`select current_cents, previous_cents, low_cents, high_cents, consecutive_failures from product_listings where id = $1`, l.listingId)).toEqual({ current_cents: 90000, previous_cents: 100000, low_cents: 90000, high_cents: 100000, consecutive_failures: 0 });
+    expect(await one(`select min_cents, max_cents, close_cents, observations from price_history_aggregates where listing_id = $1`, l.listingId)).toEqual({ min_cents: 90000, max_cents: 100000, close_cents: 90000, observations: 2 });
+    expect((await one(`select start_cents from monitored_listings where monitored_product_id = $1`, m)).start_cents).toBe(100000);
+  });
+  it("does nothing the second time a job is delivered", async () => {
+    const l = await makeListing({ cents: null }); const j = await check(l.listingId, reading(100000)); await runJob(db, j, say(reading(50000)));
+    expect(await count(`select 1 from price_observations where listing_id = $1`, l.listingId)).toBe(1); expect((await one(`select current_cents from product_listings where id = $1`, l.listingId)).current_cents).toBe(100000);
+  });
+  it("holds a suspicious price, alerts nobody, and accepts it only after a second reading", async () => {
+    const u = await makeUser({ plan: "pro" }), l = await makeListing({ cents: null }); const m = await watch(u.id, [l.listingId]);
+    await check(l.listingId, reading(129900)); await rule(m, "price_below", { threshold_cents: 90000 });
+    await check(l.listingId, reading(64900));
+    expect(await one(`select current_cents, held_cents, last_status, next_check_at < now() + interval '13 hours' as soon from product_listings where id = $1`, l.listingId)).toEqual({ current_cents: 129900, held_cents: 64900, last_status: "price_changed_unexpectedly", soon: true });
+    expect(await count(`select 1 from alerts where user_id = $1`, u.id)).toBe(0);
+    await check(l.listingId, reading(64900));
+    expect((await one(`select current_cents from product_listings where id = $1`, l.listingId)).current_cents).toBe(64900); expect(await count(`select 1 from alerts where user_id = $1`, u.id)).toBe(1);
+  });
+  it("never accepts a misplaced decimal point", async () => {
+    const l = await makeListing({ cents: null }); await check(l.listingId, reading(129900)); for (let i = 0; i < 4; i++) await check(l.listingId, reading(1299));
+    expect(await one(`select current_cents, low_cents from product_listings where id = $1`, l.listingId)).toEqual({ current_cents: 129900, low_cents: 129900 });
+  });
+  it("keeps unverified and failed readings out of history", async () => {
+    const l = await makeListing({ cents: null }); await check(l.listingId, reading(100000, { status: "unverified" })); await check(l.listingId, reading(null));
+    expect(await count(`select 1 from price_history_aggregates where listing_id = $1`, l.listingId)).toBe(0); expect((await one(`select current_cents, consecutive_failures from product_listings where id = $1`, l.listingId))).toEqual({ current_cents: null, consecutive_failures: 1 });
+    expect(await count(`select 1 from extraction_diagnostics where listing_id = $1`, l.listingId)).toBe(2);
+  });
+});
+
+describe("failures", () => {
+  it("retries a timeout, then stops and records it", async () => {
+    const l = await makeListing(); const j = await job(l.listingId, { max_attempts: 2 }); await runJob(db, j, say(reading(null, { reason: "timeout" })));
+    expect(await one(`select status, run_at > now() + interval '10 seconds' as later from monitoring_jobs where id = $1`, j.id)).toEqual({ status: "queued", later: true }); expect(await count(`select 1 from price_observations where listing_id = $1`, l.listingId)).toBe(0);
+    await db.query(`update monitoring_jobs set status = 'running', attempts = 2 where id = $1`, [j.id]); await runJob(db, { ...j, attempts: 2 }, say(reading(null, { reason: "timeout" })));
+    expect((await one(`select status from monitoring_jobs where id = $1`, j.id)).status).toBe("dead"); expect((await one(`select current_cents from product_listings where id = $1`, l.listingId)).current_cents).toBe(100000);
+  });
+  it("pauses the whole retailer after a refusal", async () => {
+    const l = await makeListing({ retailer: "Harvey Norman" }); await check(l.listingId, reading(null, { status: "blocked", reason: "challenge" }));
+    expect((await one(`select blocked_until > now() + interval '23 hours' as ok from retailer_access_policies where retailer_id = $1`, l.retailerId)).ok).toBe(true);
+    expect((await one(`select last_status from product_listings where id = $1`, l.listingId)).last_status).toBe("blocked");
+  });
+  it("does not visit a retailer that was switched off", async () => {
+    const l = await makeListing({ retailer: "Appliances Online" }); await db.query(`update retailer_access_policies set access = 'disabled' where retailer_id = $1`, [l.retailerId]);
+    let visits = 0; const j = await job(l.listingId); await runJob(db, j, async (q) => { visits++; return say(reading(1))(q); }); await db.query(`update retailer_access_policies set access = 'unreviewed' where retailer_id = $1`, [l.retailerId]);
+    expect(visits).toBe(0); expect((await one(`select status from monitoring_jobs where id = $1`, j.id)).status).toBe("cancelled");
+  });
+});
+
+describe("alerts", () => {
+  it("sends one alert each way, on the chosen channels, without repeats", async () => {
+    const u = await makeUser({ plan: "pro" }), l = await makeListing({ cents: null }); const m = await watch(u.id, [l.listingId]); await check(l.listingId, reading(100000));
+    await rule(m, "price_below", { threshold_cents: 90000 }); await rule(m, "price_above", { threshold_cents: 110000 });
+    for (const c of [89000, 89000, 88000, 115000, 116000]) await check(l.listingId, reading(c));
+    expect((await db.query(`select rule_type, price_cents, previous_cents from alerts where user_id = $1 order by created_at`, [u.id])).rows).toEqual([{ rule_type: "price_below", price_cents: 89000, previous_cents: 100000 }, { rule_type: "price_above", price_cents: 115000, previous_cents: 88000 }]);
+    expect(await count(`select 1 from notification_deliveries where user_id = $1 and channel = 'email'`, u.id)).toBe(2); expect(await count(`select 1 from notification_events where user_id = $1`, u.id)).toBe(2);
+  });
+  it("shares one check between customers and respects each one's plan", async () => {
+    const l = await makeListing({ cents: null }); const users = await Promise.all([makeUser({ plan: "pro" }), makeUser({ trial: true }), makeUser({ trial: true })]);
+    await check(l.listingId, reading(100000)); for (const u of users) await rule(await watch(u.id, [l.listingId]), "price_below", { threshold_cents: 95000 });
+    await db.query(`update trial_records set ends_at = now() - interval '1 second' where user_id = $1`, [users[2]!.id]); await check(l.listingId, reading(90000));
+    expect(await Promise.all(users.map((u) => count(`select 1 from alerts where user_id = $1`, u.id)))).toEqual([1, 1, 0]); expect(await count(`select 1 from price_observations where listing_id = $1`, l.listingId)).toBe(2);
+  });
+  it("enforces SMS consent, allowance and quiet hours", async () => {
+    const u = await makeUser({ plan: "pro" }); const l = await makeListing({ cents: null }); const m = await watch(u.id, [l.listingId]); await check(l.listingId, reading(100000)); await rule(m, "drop_pct", { threshold_pct: 1, channels: ["sms"] });
+    const sms = async () => (await db.query(`select status, next_attempt_at > now() + interval '1 minute' as later from notification_deliveries where user_id = $1 and channel = 'sms' order by created_at`, [u.id])).rows;
+    await check(l.listingId, reading(95000)); expect(await sms()).toEqual([]);
+    await db.query(`update profiles set phone_e164 = $2, phone_verified_at = now() where id = $1`, [u.id, `+614${String(Date.now()).slice(-8)}`]); await db.query(`update notification_preferences set sms_alerts = true where user_id = $1`, [u.id]);
+    await check(l.listingId, reading(90000)); expect(await sms()).toEqual([{ status: "pending", later: false }]);
+    await db.query(`update subscription_plans set sms_per_month = 1 where code = 'pro'`); await check(l.listingId, reading(85000)); await db.query(`update subscription_plans set sms_per_month = 30 where code = 'pro'`); expect((await sms())[1]!.status).toBe("suppressed");
+    await db.query(`update notification_preferences set quiet_start = '00:00', quiet_end = '23:59' where user_id = $1`, [u.id]); await check(l.listingId, reading(80000)); expect((await sms())[2]!).toMatchObject({ status: "pending", later: true });
+  });
+  it("works out quiet hours across midnight", () => {
+    const at = (iso: string) => quietUntil(new Date(iso), "Australia/Sydney", "22:00:00", "07:00:00");
+    expect(at("2027-01-10T12:30:00Z")?.toISOString()).toBe("2027-01-10T20:00:00.000Z"); expect(at("2027-01-10T02:00:00Z")).toBeNull();
+  });
+});
+
+describe("previews and matching", () => {
+  const preview = async (userId: string, url: string, ex: Extractor) => { const p = await one(`insert into url_previews (user_id, url) values ($1, $2) returning id`, userId, url); const j = (await db.query(`insert into monitoring_jobs (kind, preview_id, status, attempts, max_attempts) values ('preview', $1, 'running', 1, 1) returning *`, [p.id])).rows[0]; await runJob(db, j, ex); return one(`select * from url_previews where id = $1`, p.id); };
+  it("links the same model across retailers and keeps variants apart", async () => {
+    const u = await makeUser({ plan: "pro" }), tag = Date.now().toString().slice(-6); const id = (name: string) => ({ ...emptyIdentity(), name, brand: "Acme", model: `KX${tag}` });
+    const a = await preview(u.id, `https://www.jbhifi.com.au/products/k${tag}?utm_source=x#top`, say(reading(20000, { product: id(`Acme KX${tag} Kettle Black`) }))); expect(a).toMatchObject({ status: "ready" });
+    const b = await preview(u.id, `https://www.binglee.com.au/products/k${tag}`, say(reading(21000, { product: id(`Acme Kettle KX${tag} (Black)`) }))); const c = await preview(u.id, `https://www.harveynorman.com.au/k${tag}`, say(reading(20000, { product: id(`Acme KX${tag} Kettle White`) })));
+    const pid = async (v: { listing_id: string }) => (await one(`select product_id, url from product_listings where id = $1`, v.listing_id)); const [pa, pb, pc] = [await pid(a), await pid(b), await pid(c)];
+    expect(pa.url).toBe(`https://www.jbhifi.com.au/products/k${tag}`); expect(pb.product_id).toBe(pa.product_id); expect(pc.product_id).not.toBe(pa.product_id); expect(b.result.other_retailers).toBe(1);
+    const m = (await u.client.rpc("confirm_preview", { p_preview: a.id, p_name: "Kettle", p_interval: 1440 })).data as string; expect((await u.client.rpc("confirm_preview", { p_preview: b.id, p_name: "", p_interval: 1440, p_monitored: m })).error).toBeNull();
+    expect(await count(`select 1 from monitored_listings where monitored_product_id = $1`, m)).toBe(2);
+    let visits = 0; const again = await preview((await makeUser({ trial: true })).id, `https://www.jbhifi.com.au/products/k${tag}/`, async (q) => { visits++; return say(reading(1))(q); }); expect(again).toMatchObject({ status: "ready", listing_id: a.listing_id }); expect(visits).toBe(0);
+  });
+  it("explains a failure and creates nothing", async () => {
+    const u = await makeUser({ trial: true }); const p = await preview(u.id, "https://www.newshop-example.com.au/x", say(reading(null, { status: "blocked", reason: "robots_disallowed" })));
+    expect(p).toMatchObject({ status: "failed", listing_id: null, result: { reason: "robots_disallowed" } }); expect(await count(`select 1 from retailer_domains where domain = 'newshop-example.com.au'`)).toBe(0);
+  });
+});
+
+describe("sending", () => {
+  const queue = async (tpl = "price_alert") => { const u = await makeUser({ plan: "pro" }); const d = await one(`insert into notification_deliveries (user_id, channel, template, data) values ($1, 'email', $2, $3) returning id`, u.id, tpl, JSON.stringify({ item: "<b>Drill</b>", retailer: "JB Hi-Fi", type: "price_below", price_cents: 89900, previous_cents: 99900, threshold_cents: 90000, observed_at: "2027-01-10T02:00:00Z", monitored_product_id: "m" })); return { u, id: d.id }; };
+  const state = (id: string) => one(`select status, attempts, provider_message_id from notification_deliveries where id = $1`, id);
+  beforeEach(async () => { await db.query(`update notification_deliveries set status = 'suppressed' where status in ('pending', 'sending')`); });
+  it("sends each message once when several workers run", async () => {
+    const { id, u } = await queue(); const sent: Message[] = []; const email = { name: "test", send: async (m: Message) => { sent.push(m); return "id1"; } };
+    await Promise.all([1, 2, 3, 4].map(() => dispatch(db, { email, sms: null, appUrl: "https://app" }))); expect(sent).toHaveLength(1); expect(sent[0]!.to).toBe(u.email); expect(sent[0]!.idempotencyKey).toBe(id); expect(await state(id)).toMatchObject({ status: "sent", provider_message_id: "id1" });
+  });
+  it("retries a temporary error but not a permanent one", async () => {
+    const a = await queue(); await dispatch(db, { email: { name: "t", send: async () => { throw new SendError("busy", false); } }, sms: null, appUrl: "" }); expect(await state(a.id)).toMatchObject({ status: "pending", attempts: 1 });
+    await db.query(`update notification_deliveries set next_attempt_at = now() + interval '1 day' where id = $1`, [a.id]); const b = await queue(); await dispatch(db, { email: { name: "t", send: async () => { throw new SendError("bad", true); } }, sms: null, appUrl: "" }); expect((await state(b.id)).status).toBe("failed");
+  });
+  it("leaves messages waiting when no provider is set up", async () => { const a = await queue(); expect(await dispatch(db, { email: null, sms: null, appUrl: "" })).toBe(0); expect((await state(a.id)).status).toBe("pending"); });
+  it("escapes names and states prices exactly", () => { const e = toEmail("price_alert", { item: "<b>Drill</b>", retailer: "JB", type: "price_below", price_cents: 89900, previous_cents: 99900, threshold_cents: 90000, observed_at: "2027-01-10T02:00:00Z", monitored_product_id: "m" }, "https://app"); expect(e.html).not.toContain("<b>"); expect(e.text).toContain("$899.00 at JB, down 10% from $999.00"); expect(e.text).toContain("Your target: $900.00"); });
+  it("does not resend an SMS with an unknown outcome", async () => {
+    const u = await makeUser(); const d = await one(`insert into notification_deliveries (user_id, channel, template, status, next_attempt_at) values ($1, 'sms', 'price_alert', 'sending', now() - interval '1 minute') returning id`, u.id); let n = 0; await dispatch(db, { email: null, sms: { name: "t", send: async () => { n++; return ""; } }, appUrl: "" }); expect(n).toBe(0); expect((await state(d.id)).status).toBe("failed");
+  });
+});
