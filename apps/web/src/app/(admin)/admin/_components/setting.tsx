@@ -3,8 +3,8 @@ import { Field } from "@/components/ui";
 import { date } from "@/lib/format";
 import { Act } from "./form";
 export interface Setting { key: string; value: boolean | number; description: string; updated_at: string }
-const NAME: Record<string, string> = { trials_enabled: "New free trials", trial_days: "Trial length in days", monitoring_enabled: "Scheduled price checks", max_concurrent_jobs: "Checks at the same time", global_min_interval_minutes: "Shortest time between checks, in minutes", maintenance_mode: "Maintenance mode", admin_requires_mfa: "Two-step sign-in for administrators", ai_assist: "AI product matching help" };
-const RANGE: Record<string, [number, number]> = { trial_days: [1, 90], max_concurrent_jobs: [1, 200], global_min_interval_minutes: [15, 10080] };
+const NAME: Record<string, string> = { trials_enabled: "New free trials", trial_days: "Trial length in days", payment_grace_days: "Days of access after a failed renewal payment", renewal_reminder_days: "Days before renewal to send a reminder", monitoring_enabled: "Scheduled price checks", max_concurrent_jobs: "Checks at the same time", global_min_interval_minutes: "Shortest time between checks, in minutes", maintenance_mode: "Maintenance mode", admin_requires_mfa: "Two-step sign-in for administrators", ai_assist: "AI product matching help" };
+const RANGE: Record<string, [number, number]> = { trial_days: [1, 90], payment_grace_days: [1, 30], renewal_reminder_days: [1, 30], max_concurrent_jobs: [1, 200], global_min_interval_minutes: [15, 10080] };
 const WARN: Record<string, string> = { monitoring_enabled: "Turning this off stops all scheduled checks and alerts for every customer.", maintenance_mode: "Customers see a maintenance page instead of the website. Price checks keep running, and this admin area keeps working." };
 export function SettingRow({ s, write, action }: { s: Setting; write: boolean; action: FormAction }) {
   const flag = typeof s.value === "boolean", name = NAME[s.key] ?? s.key;

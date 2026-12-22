@@ -110,9 +110,9 @@ create function public.admin_plans() returns setof public.subscription_plans lan
 begin if not (private.has_permission('billing.read') or private.has_permission('customers.read')) then raise exception 'forbidden' using errcode = '42501'; end if;
   return query select * from public.subscription_plans order by sort_order, price_cents; end $$;
 grant execute on function public.admin_plans() to authenticated;
-create function public.admin_trial_settings() returns jsonb language plpgsql stable security definer set search_path = '' as $$
+create function public.admin_billing_settings() returns jsonb language plpgsql stable security definer set search_path = '' as $$
 begin
   perform private.require('billing.read');
-  return (select jsonb_agg(jsonb_build_object('key', key, 'value', value, 'description', description, 'updated_at', updated_at) order by key desc) from public.system_settings where key in ('trials_enabled', 'trial_days'));
+  return (select jsonb_agg(jsonb_build_object('key', key, 'value', value, 'description', description, 'updated_at', updated_at) order by key desc) from public.system_settings where key in ('trials_enabled', 'trial_days', 'payment_grace_days', 'renewal_reminder_days'));
 end $$;
-grant execute on function public.admin_trial_settings() to authenticated;
+grant execute on function public.admin_billing_settings() to authenticated;

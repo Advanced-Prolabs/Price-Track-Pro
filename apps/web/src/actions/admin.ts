@@ -6,7 +6,7 @@ import { z } from "zod";
 import { adminSession } from "@/app/(admin)/admin/_lib/admin";
 import { adminError, cents, sydneyToIso } from "@/app/(admin)/admin/_lib/text";
 import type { FormState } from "@/components/client";
-import { cancelProviderSubscription, refundInvoice, syncCoupon, syncPlanPrice, type Result } from "@/lib/billing/admin";
+import { cancelProviderSubscription, refundInvoice, resyncSubscription, syncCoupon, syncPlanPrice, type Result } from "@/lib/billing/admin";
 import { APP_URL, SUPABASE_KEY, SUPABASE_URL } from "@/lib/env";
 
 /** Each change is one database function, which checks the permission, makes the change and writes the audit record together. */
@@ -52,7 +52,13 @@ export async function savePlan(_: FormState, f: FormData): Promise<FormState> {
   if (r.message !== undefined) return { message: r.message };
   return price === 0 ? { ok: true, message: "Plan saved." } : withProvider(await syncPlanPrice(r.data), "Plan saved.", "The plan is saved, but its price didn't reach the payment provider.");
 }
-export async function resyncPlan(_: FormState, f: FormData): Promise<FormState> { const { me } = await adminSession(); if (!me.permissions.includes("billing.write")) return { message: adminError("forbidden") }; const r = withProvider(await syncPlanPrice(id(f)), "Price sent to the payment provider.", "The price wasn't sent."); revalidatePath("/admin", "layout"); return r; }
+/** Copies existing records to or from the payment provider. Nothing is decided here, so there is no audit record, but the permission still applies. */
+async function resync(fn: (id: string) => Promise<Result>, f: FormData, done: string, not: string): Promise<FormState> {
+  const { me } = await adminSession(); if (!me.permissions.includes("billing.write")) return { message: adminError("forbidden") };
+  const r = withProvider(await fn(id(f)), done, not); revalidatePath("/admin", "layout"); return r;
+}
+export async function resyncPlan(_: FormState, f: FormData) { return resync(syncPlanPrice, f, "Price sent to the payment provider.", "The price wasn't sent."); }
+export async function resyncPaid(_: FormState, f: FormData) { return resync(resyncSubscription, f, "Plan refreshed.", "The plan wasn't refreshed."); }
 export async function createCoupon(_: FormState, f: FormData): Promise<FormState> {
   const pct = s(f, "type") === "percent", amount = pct ? int(f, "amount") : cents(f.get("amount")); if (!amount) return { message: "Enter the discount." };
   const r = await call<string>("admin_create_coupon", { p: { code: s(f, "code"), percent_off: pct ? amount : null, amount_off_cents: pct ? null : amount, duration_months: int(f, "months"), max_redemptions: int(f, "max"), expires_at: s(f, "expires") ? sydneyToIso(s(f, "expires")) : null }, ...reason(f) });
