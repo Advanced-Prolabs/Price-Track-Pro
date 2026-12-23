@@ -31,7 +31,7 @@ export class Recorder {
     });
     page.on("requestfinished", (r) => { const s = this.seen.get(r); if (s) { s.ms = Date.now() - s.started; const p = r.sizes().then((z) => { s.bytes = z.responseBodySize + z.responseHeadersSize; }).catch(() => {}).finally(() => this.pending.delete(p)); this.pending.add(p); } });
     page.on("requestfailed", (r) => { const s = this.seen.get(r); if (s) { s.ms = Date.now() - s.started; s.failed = this.skipped.includes(r.resourceType()) ? "skipped" : r.failure()?.errorText ?? "failed"; } });
-    page.on("console", (m) => { const t = m.type(); if (t === "error" || t === "warning") this.line(t, m.text(), m.location().url || page.url(), page.url()); });
+    page.on("console", (m) => { const t = m.type(); /* The browser's own note about a request adds nothing: the list of requests says which one, and which we left out. */ if ((t === "error" || t === "warning") && !/^Failed to load resource/.test(m.text())) this.line(t, m.text(), m.location().url || page.url(), page.url()); });
     page.on("pageerror", (e) => this.line("exception", `${e.name}: ${e.message}`, /https?:\/\/[^\s)]+/.exec(e.stack ?? "")?.[0] ?? page.url(), page.url()));
   }
   private line(kind: ConsoleLine["kind"], text: string, from: string, page: string) {
@@ -41,7 +41,9 @@ export class Recorder {
   /** Call before the page closes. */
   async finish(page: Page): Promise<void> {
     await Promise.race([Promise.all(this.pending), new Promise((r) => setTimeout(r, 1500))]);
-    this.timing = await page.evaluate(() => { const n = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined, ms = (v: number) => (v > 0 ? Math.round(v) : null); return n ? { firstByte: ms(n.responseStart), content: ms(n.domContentLoadedEventEnd), loaded: ms(n.loadEventEnd) } : null; }).catch(() => null);
+    // No named function in here: a build tool may wrap one in a helper that the page doesn't have.
+    const [firstByte, content, loaded] = (await page.evaluate(() => { const n = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined; return n ? [n.responseStart, n.domContentLoadedEventEnd, n.loadEventEnd].map((v) => (v > 0 ? Math.round(v) : null)) : []; }).catch(() => [])) as (number | null)[];
+    this.timing = firstByte === undefined ? null : { firstByte, content: content ?? null, loaded: loaded ?? null };
   }
   forget() { this.refused = true; this.answers = []; this.lines.clear(); const first = [...this.seen].find(([, s]) => s.type === "document"); this.seen = new Map(first ? [first] : []); }
   report(page: string): { requests: VisitRequest[]; totals: VisitTotals; console: ConsoleLine[] } {

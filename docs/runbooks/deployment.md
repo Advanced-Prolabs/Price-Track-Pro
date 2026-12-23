@@ -63,6 +63,6 @@ Build it with `node scripts/checker/build.mjs <folder> <path to a Windows node.e
 
 - **Secrets:** the database address is in the volume `ptp-checker_database`, which only the tracker and the setup step mount. The reader shares a random token with the tracker and nothing else. `docker inspect` and the images show neither.
 - **Browser sandbox:** `docker/seccomp.json` is Playwright's published profile for v1.63.0. Docker's default one blocks the sandbox. Don't switch the sandbox off to make it start.
-- **Home network:** no ports are published, and the reader's address checks refuse private addresses, `host.docker.internal` included. `docker/check.mjs` checks this inside the container, and runs in Checks.
+- **Home network:** no ports are published, and the reader's address checks refuse private addresses, `host.docker.internal` included. `docker/check.mjs` checks this inside the container, and looks inside a hidden and a visible browser. It runs in Checks.
 - **Email and SMS:** put the settings from `render.yaml`'s last comment in `alerts.env` beside the start file.
 - **Not covered by Checks:** Docker Desktop itself. GitHub's Windows machines can't run Linux containers, so only the start file runs there, with a stand-in for Docker.
