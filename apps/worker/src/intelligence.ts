@@ -41,7 +41,7 @@ export async function refused(tx: Db, retailerId: string, reason: FailureReason 
 
 interface Seen { jobId: string; retailerId: string; listingId: string | null; x: Extraction; status: ObservationStatus; checks: Check[]; /** False when a feed or a provider gave the price and the store was left alone. */ visited?: boolean }
 /** Adds one visit to the totals. A discovery or a test counts as a visit, but not as a price reading. */
-async function countVisit(tx: Db, retailerId: string, x: Extraction, c: { visited?: boolean } & Partial<Record<"runs" | "confirmed" | "misses" | "identity" | "currency" | "structure" | "restricted" | "failed" | "confidence", number>> = {}) {
+export async function countVisit(tx: Db, retailerId: string, x: Extraction, c: { visited?: boolean } & Partial<Record<"runs" | "confirmed" | "misses" | "identity" | "currency" | "structure" | "restricted" | "failed" | "confidence", number>> = {}) {
   const i = x.insight, v = [c.runs, c.confirmed, c.misses, c.identity, c.currency, c.structure, c.restricted, c.failed, +(c.visited !== false), i && i.browserMs > 0 ? 1 : 0, Math.round(x.result.durationMs), Math.round(i?.browserMs ?? 0), Math.round(i?.bytes ?? 0), c.confidence].map((n) => n ?? 0);
   const cols = "runs, confirmed, selector_misses, identity_mismatches, currency_mismatches, structure_changes, restrictions, failures, visits, browser_visits, total_ms, browser_ms, bytes, total_confidence";
   await tx.query(`insert into adapter_health_daily as h (retailer_id, day, ${cols}) values ($1, (now() at time zone 'Australia/Sydney')::date, ${v.map((_, k) => `$${k + 2}`).join(",")})
@@ -114,7 +114,7 @@ async function improve(tx: Db, retailerId: string, listingId: string, url: strin
   if (origin && v.auto && !v.pending && !v.tried) await tx.query(`insert into monitoring_jobs (kind, retailer_id, priority, max_attempts, payload) values ('discover', $1, 90, 2, $2)`, [retailerId, JSON.stringify({ url, listing_id: listingId, origin })]);
 }
 
-const end = (db: Db, job: Job, status: "succeeded" | "failed" | "cancelled", o: { ms?: number; error?: string | null; result?: ObservationStatus; retailerId?: string } = {}) =>
+export const end = (db: Db, job: Job, status: "succeeded" | "failed" | "cancelled", o: { ms?: number; error?: string | null; result?: ObservationStatus; retailerId?: string } = {}) =>
   db.query(`update monitoring_jobs set status = $2, finished_at = now(), locked_until = null, duration_ms = $3, last_error = $4, result_status = $5, retailer_id = coalesce(retailer_id, $6) where id = $1 and status = 'running'`, [job.id, status, o.ms ?? null, o.error ?? null, o.result ?? null, o.retailerId ?? null]);
 
 /** Studies one page and saves a suggestion for reading the store. The suggestion is not used until it is tested and approved. */
@@ -161,7 +161,10 @@ export async function runAdapterTest(db: pg.Pool, job: Job, extract: Extractor, 
     const status = test?.passed === true ? "passed" : test?.passed === false ? "failed" : "unproven";
     await tx.query(`update adapter_tests set status = $2, cents = $3, expected_cents = $4, reason = $5, method = $6, confidence = $7, duration_ms = $8, browser_ms = $9, finished_at = now() where id = $1`, [t.id, status, r.amountCents, test?.expected ?? null, test?.reason ?? r.reason ?? "the page could not be read", r.method, r.confidence.score, Math.round(r.durationMs), Math.round(x?.insight?.browserMs ?? 0)]);
     const s = (await tx.query(`select private.settle_version($1) as s`, [t.version_id])).rows[0].s;
-    if (s !== "testing") await tx.query(`update review_tasks set reason = $2, last_seen_at = now() where version_id = $1 and status in ('open', 'in_progress')`, [t.version_id, s]);
+    // The rules in use are replayed on saved pages after the reader changes. They stay in use, and a person decides.
+    if (t.version_status === "active" && status === "failed") await tx.query(`select private.raise_task('adapter_update', $1, $2, null, $3, null, $4, 'regression', $5)`, [`regression:${t.version_id}`, t.retailer_id, t.version_id, t.url, JSON.stringify({ expected: test?.expected ?? null, cents: r.amountCents, why: test?.reason ?? r.reason })]);
+    else if (t.version_status === "active" && !["testing", "failed"].includes(s)) await tx.query(`update review_tasks set status = 'resolved', resolved_at = now(), resolution = 'Every saved page is read correctly again' where status in ('open', 'in_progress') and kind = 'adapter_update' and subject = $1`, [`regression:${t.version_id}`]);
+    if (s !== "testing" && t.version_status !== "active") await tx.query(`update review_tasks set reason = $2, last_seen_at = now() where version_id = $1 and status in ('open', 'in_progress')`, [t.version_id, s]);
     await end(tx, job, "succeeded", { ms: r.durationMs, result: r.status, retailerId: t.retailer_id });
   });
 }

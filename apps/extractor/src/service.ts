@@ -1,7 +1,7 @@
 import robotsParser from "robots-parser";
 import {
-  adapterFor, assessAccess, canProposeFrom, detectPublicData, emptyResult, extractFromPage, judgeTest, pageStructure, parseConfig, proposeConfig, publicDataUrl, readPublicData, shouldRender, withConfig,
-  type AdapterConfig, type ExtractionResult, type FailureReason, type PageSnapshot, type PageStructure, type PageTest, type Proposal, type PublicData, type RetailerAdapter, type VisitMethod,
+  adapterFor, assessAccess, findProductData, totalsOf, canProposeFrom, detectPublicData, emptyResult, extractFromPage, judgeTest, pageStructure, parseConfig, proposeConfig, publicDataUrl, readPublicData, shouldRender, withConfig,
+  type AdapterConfig, type ExtractionResult, type FailureReason, type PageSnapshot, type PageStructure, type PageTest, type Proposal, type PublicData, type RetailerAdapter, type VisitMethod, type VisitReport,
 } from "@ptp/engine";
 import { BrowserPool, type PoolOptions, type Shot } from "./browser";
 import { fetchPage, FetchError } from "./fetch";
@@ -9,6 +9,7 @@ import { checkUrl, EgressProxy, type EgressOptions } from "./net";
 import type { Readiness } from "./ready";
 import { CookieJar } from "./cookies";
 import { OperatorSessions, type Act, type OpenRequest, type View } from "./sessions";
+import { Recorder } from "./recorder";
 import { packSnapshot, unpackSnapshot } from "./snapshot";
 import { treeUsage } from "./usage";
 
@@ -36,9 +37,12 @@ export interface ExtractRequest {
 export interface Attempt { method: VisitMethod | "adapter"; ok: boolean; reason: string | null; cents: number | null; confidence: number; ms: number; agreed: boolean | null }
 export interface Insight { /** The method behind the answer. */ channel: Attempt["method"] | null; attempts: Attempt[]; publicData: PublicData | null; structure: PageStructure | null; readiness: Readiness | null; browserMs: number; requests: number; bytes: number; shot: Shot | null; snapshot: string | null; proposal: Proposal | null; test: PageTest | null; /** Seconds between visits that the store asks for in robots.txt. */ crawlDelay: number | null }
 export interface ExtractResponse { result: ExtractionResult; httpStatus: number | null; retryAfterSeconds: number | null; insight?: Insight }
+export interface DiagnoseRequest { url: string; variantKey?: string | null; saved?: SavedConfig | null; /** Open it in a visible window instead of a hidden one. Null uses this store's setting. */ visible?: boolean | null }
+/** One visit looked at closely. `rules` are reading rules that the page's own data suggests. They are not used until they are tested and approved. */
+export interface DiagnoseResponse extends ExtractResponse { insight: Insight; report: VisitReport; rules: { config: AdapterConfig; basis: string[] } | null }
 export interface ReplayRequest { snapshot: string; variantKey?: string | null; saved?: SavedConfig | null; knownCents?: number | null; picked?: string | null; propose?: boolean }
 export interface ReplayResponse { result: ExtractionResult; test: PageTest | null; proposal: Proposal | null; structure: PageStructure }
-export interface ReaderStats { slots: number; busy: number; queued: number; launches: number; crashes: number; recycled: number; pages: number; failed: number; busyMs: number; mb: number | null; cpuSeconds: number | null; processes: number | null; startedAt: string; session: string | null; healthy: boolean }
+export interface ReaderStats { slots: number; busy: number; queued: number; launches: number; crashes: number; recycled: number; pages: number; failed: number; busyMs: number; mb: number | null; cpuSeconds: number | null; processes: number | null; startedAt: string; session: string | null; healthy: boolean; /** What this version can do besides reading prices. */ features: string[] }
 
 const BOT = "PriceTrackPro";
 class Disallowed extends Error { constructor(message: string, readonly reason: FailureReason = "robots_disallowed") { super(message); } }
@@ -63,7 +67,7 @@ export class ExtractionService {
   async stop() { await this.sessions.end("service_stopped"); await this.pool.close(); await this.egress.stop(); }
   /** False after several browsers in a row failed to start. The process should then be replaced. */
   get healthy() { return this.pool.stats.failuresInARow < 5; }
-  stats(): ReaderStats { const u = treeUsage(), { failuresInARow: _, ...s } = this.pool.stats; return { slots: this.pool.max, busy: this.pool.busy, queued: this.pool.queued, ...s, mb: u?.mb ?? null, cpuSeconds: u?.cpuSeconds ?? null, processes: u?.processes ?? null, startedAt: this.startedAt, session: this.sessions.active, healthy: this.healthy }; }
+  stats(): ReaderStats { const u = treeUsage(), { failuresInARow: _, ...s } = this.pool.stats; return { slots: this.pool.max, busy: this.pool.busy, queued: this.pool.queued, ...s, mb: u?.mb ?? null, cpuSeconds: u?.cpuSeconds ?? null, processes: u?.processes ?? null, startedAt: this.startedAt, session: this.sessions.active, healthy: this.healthy, features: ["diagnose"] }; }
 
   private async gate(url: string): Promise<void> {
     const origin = new URL(url).origin;
@@ -186,6 +190,46 @@ export class ExtractionService {
       if (e instanceof FetchError) return fail(e.kind, e.message);
       if ((e as { crash?: boolean }).crash) return fail("browser_crash", (e as Error).message);
       return fail("network_error", (e as Error).message.slice(0, 200));
+    }
+  }
+
+  /**
+   * Opens one page with the same browser, name and rules as every other visit, and reports what happened inside it. It
+   * visits once. When the store refuses, only that is reported: the difference to a person's browser is never tried out.
+   */
+  async diagnose(q: DiagnoseRequest): Promise<DiagnoseResponse> {
+    const started = Date.now(), insight: Insight = { channel: null, attempts: [], publicData: null, structure: null, readiness: null, browserMs: 0, requests: 0, bytes: 0, shot: null, snapshot: null, proposal: null, test: null, crawlDelay: null };
+    let target: string; try { target = checkUrl(q.url, this.o.allowHosts).href; } catch { target = "https://invalid.invalid/"; }
+    const { adapter, config } = this.adapter(target, q.saved), cfg = { ...config, browser: { ...config.browser, visible: q.visible ?? config.browser.visible } }, record = new Recorder(cfg.block);
+    let wall = false, rules: DiagnoseResponse["rules"] = null, data: VisitReport["data"] = [];
+    const done = (result: ExtractionResult, httpStatus: number | null, retryAfterSeconds: number | null, outcome: VisitReport["outcome"]): DiagnoseResponse => {
+      const ms = Date.now() - started; if (outcome === "refused") { record.forget(); insight.shot = null; }
+      const seen = insight.browserMs || record.traits ? record.report(result.finalUrl) : { requests: [], totals: totalsOf([]), console: [] };
+      return { result: { ...result, url: q.url, durationMs: ms }, httpStatus, retryAfterSeconds, insight, rules, report: { outcome, reason: result.reason, httpStatus, finalUrl: `${new URL(result.finalUrl).origin}${new URL(result.finalUrl).pathname}`, visible: cfg.browser.visible, ms, readiness: insight.readiness && { outcome: insight.readiness.outcome, ms: insight.readiness.ms }, consentWall: wall, traits: record.traits, timing: record.timing, data, ...seen } };
+    };
+    const fail = (reason: FailureReason, note: string) => { const no = ["robots_disallowed", "challenge", "access_denied", "login_required", "rate_limited"].includes(reason); return done(emptyResult(target, no ? "blocked" : "extraction_failed", reason, { notes: [note.slice(0, 200)] }), null, null, no ? "refused" : "failed"); };
+    if (target === "https://invalid.invalid/") return fail("unsafe_url", "this address can't be opened");
+    let refused: unknown = null;
+    try {
+      await this.gate(target); insight.crawlDelay = this.robots.get(new URL(target).origin)?.delay ?? null;
+      const r = await this.pool.render(target, {
+        proxy: this.proxy, userAgent: this.userAgent, config: cfg, jar: this.jar, record, shot: (p) => !assessAccess(p).blocked,
+        allowNavigation: async (u) => { try { checkUrl(u, this.o.allowHosts); await this.gate(u); return true; } catch (e) { refused = e; return false; } },
+      });
+      Object.assign(insight, { channel: "browser", readiness: r.readiness, browserMs: r.browserMs, requests: r.requests, bytes: r.bytes, shot: r.shot }); wall = r.consentWall;
+      const read = extractFromPage(r.page, { variantKey: q.variantKey, adapter: sameStore(target, r.page.finalUrl) ? adapter : undefined }), after = Number(r.page.headers["retry-after"]), retry = Number.isFinite(after) && after > 0 ? after : null;
+      if (read.status === "blocked" || r.readiness?.outcome === "challenge") { this.jar.forget(target); return done(read.status === "blocked" ? read : emptyResult(target, "blocked", "challenge", { finalUrl: r.page.finalUrl }), r.page.status, retry, "refused"); }
+      const sure = read.status === "confirmed" && r.readiness?.outcome !== "price_unstable";
+      data = findProductData(record.answers, read.product, sure ? read.amountCents : null); record.answers = [];
+      if (sure) {
+        const p = proposeConfig(r.page, read, { staticEnough: false, readyMs: r.readiness?.ms }), known = (d: AdapterConfig["dataPaths"][number]) => config.dataPaths.some((x) => x.label === d.label && x.path === d.path), more = p.config.dataPaths.filter((d) => !known(d));
+        // A store that already has rules keeps them, and gets only the new places. This visit says nothing about the page source, so the cheaper way stays open.
+        if (q.saved ? more.length : p.config.selectors.length + p.config.dataPaths.length) rules = { config: q.saved ? { ...config, dataPaths: [...config.dataPaths, ...more].slice(0, 12) } : { ...p.config, method: "auto" }, basis: ["seen during a browser diagnosis", ...p.basis.filter((b) => (q.saved ? b.startsWith("price found in page data") : !b.includes("opened in a browser")))] };
+      }
+      return done(read, r.page.status, retry, sure ? "read" : "unread");
+    } catch (e) {
+      const why = refused instanceof Disallowed ? refused : e;
+      return fail(why instanceof Disallowed ? why.reason : why instanceof FetchError ? why.kind : (why as { crash?: boolean }).crash ? "browser_crash" : "network_error", (why as Error).message);
     }
   }
 

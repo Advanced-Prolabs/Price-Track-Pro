@@ -8,6 +8,6 @@ export default ts.config(
   { files: ["**/*.mjs"], languageOptions: { globals: { process: "readonly", console: "readonly", URL: "readonly", fetch: "readonly", setTimeout: "readonly" } } },
   { files: ["apps/web/**/*.{ts,tsx}"], plugins: { "react-hooks": hooks }, rules: { "react-hooks/rules-of-hooks": "error", "react-hooks/exhaustive-deps": "error" } },
   { rules: { "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_", caughtErrorsIgnorePattern: "^_" }], eqeqeq: ["error", "always", { null: "ignore" }] } },
-  // Message templates and the stand-in for Stripe hold data of any shape.
-  { files: ["apps/worker/src/notify.ts", "tests/billing/fake-stripe.ts"], rules: { "@typescript-eslint/no-explicit-any": "off" } },
+  // A browser's own objects and HAR files, message templates and the stand-in for Stripe hold data of any shape.
+  { files: ["apps/worker/src/notify.ts", "tests/billing/fake-stripe.ts", "packages/engine/src/visit.ts"], rules: { "@typescript-eslint/no-explicit-any": "off" } },
 );

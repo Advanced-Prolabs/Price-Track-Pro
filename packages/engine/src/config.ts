@@ -15,7 +15,7 @@ export interface AdapterConfig {
   /** The cheapest way that reads this store reliably. "auto" tries the page source first. */
   method: "auto" | "static" | "browser";
   selectors: { kind: ConfigKind; css: string }[];
-  /** Places inside JSON that the page publishes. */
+  /** Places inside JSON that the page publishes. In a path, "*" is the entry of a list that is this page's product. */
   dataPaths: { kind: ConfigKind; label: string; path: string; unit: "dollars" | "cents" }[];
   /** Used only when the page itself states no currency. */
   currency: Currency | null;
@@ -55,7 +55,7 @@ export function parseConfig(raw: unknown): { config: AdapterConfig; problems: st
   for (const p of list("productPaths", 10)) if (typeof p === "string" && /^\/[\w\-./*%+]{0,150}$/.test(p)) c.productPaths.push(p); else problems.push("a product path is not valid");
   if (raw.method !== undefined) { if (["auto", "static", "browser"].includes(raw.method as string)) c.method = raw.method as AdapterConfig["method"]; else problems.push("method is not valid"); }
   for (const s of list("selectors", 12)) if (isObj(s) && KINDS.includes(s.kind as string) && safeSelector(s.css)) c.selectors.push({ kind: s.kind as ConfigKind, css: s.css }); else problems.push("a selector is not valid");
-  for (const d of list("dataPaths", 12)) if (isObj(d) && KINDS.includes(d.kind as string) && typeof d.label === "string" && /^[\w$.\-/*]{1,80}$/.test(d.label) && typeof d.path === "string" && /^[\w$-]+(\.[\w$-]+){0,12}$/.test(d.path) && ["dollars", "cents"].includes(d.unit as string)) c.dataPaths.push({ kind: d.kind as ConfigKind, label: d.label, path: d.path, unit: d.unit as "dollars" | "cents" }); else problems.push("a data path is not valid");
+  for (const d of list("dataPaths", 12)) if (isObj(d) && KINDS.includes(d.kind as string) && typeof d.label === "string" && /^[\w$.\-/*]{1,80}$/.test(d.label) && typeof d.path === "string" && /^(\*|[\w$-]+)(\.(\*|[\w$-]+)){0,12}$/.test(d.path) && ["dollars", "cents"].includes(d.unit as string)) c.dataPaths.push({ kind: d.kind as ConfigKind, label: d.label, path: d.path, unit: d.unit as "dollars" | "cents" }); else problems.push("a data path is not valid");
   if (raw.currency != null) { c.currency = normaliseCurrency(raw.currency); if (!c.currency) problems.push("currency is not known"); }
   if (raw.variantParam != null) { if (typeof raw.variantParam === "string" && /^[\w-]{1,40}$/.test(raw.variantParam)) c.variantParam = raw.variantParam; else problems.push("variant parameter is not valid"); }
   if (raw.ready !== undefined) {

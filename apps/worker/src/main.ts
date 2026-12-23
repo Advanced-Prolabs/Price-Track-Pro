@@ -2,9 +2,10 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import http from "node:http";
 import pg from "pg";
-import { emptyResult } from "@ptp/engine";
+import { emptyResult, RULES_VERSION } from "@ptp/engine";
 import { runJob, type Extraction, type Extractor, type Job } from "./jobs";
 import type { Downloader } from "./sources";
+import type { Diagnoser } from "./diagnose";
 import type { Replayer } from "./intelligence";
 import { relayOperator, type OperatorBrowser } from "./operator";
 import { dispatch, providersFromEnv } from "./notify";
@@ -32,7 +33,7 @@ async function reader<T>(path: string, body: object | null, timeout = 110_000): 
   if (!r.ok) throw new Error(r.status === 409 ? ((await r.json()) as { error: string }).error : `extractor HTTP ${r.status}`);
   return (await r.json()) as T;
 }
-const replay: Replayer = (q) => reader("/v1/replay", q);
+const replay: Replayer = (q) => reader("/v1/replay", q), diagnose: Diagnoser = (q) => reader("/v1/diagnose", q);
 /** Only settings whose names start with SOURCE_ can be used, so a data source can never be pointed at another secret. */
 const download: Downloader = async ({ secret, ...q }) => { const value = secret ? process.env[`SOURCE_${secret}`] : null; if (secret && !value) throw new Error(`the setting SOURCE_${secret} is missing on the tracker`); return reader("/v1/download", { ...q, secret: value }, 120_000); };
 const operator: OperatorBrowser = { open: (q) => reader("/v1/session/open", q, 75_000), act: (q) => reader("/v1/session/act", q, 60_000), close: async (id) => { await reader("/v1/session/close", { id }, 15_000); } };
@@ -49,7 +50,7 @@ async function slot() {
     if (!job) { await pause(1000 + Math.random() * 500); continue; }
     running++;
     const t = Date.now();
-    try { await runJob(db, job, extract, undefined, replay, download); log("info", "job finished", { job: job.id, kind: job.kind, ms: Date.now() - t }); } catch (e) { log("error", "job failed", { job: job.id, error: (e as Error).message }); } finally { running--; done++; }
+    try { await runJob(db, job, extract, undefined, replay, download, diagnose); log("info", "job finished", { job: job.id, kind: job.kind, ms: Date.now() - t }); } catch (e) { log("error", "job failed", { job: job.id, error: (e as Error).message }); } finally { running--; done++; }
   }
 }
 /** Repeats a task without overlapping itself. One worker at a time holds the named lock. */
@@ -68,7 +69,7 @@ async function every(ms: number, name: string, fn: (c: pg.PoolClient) => Promise
 }
 const beat = async () => {
   if (version) await db.query(`insert into app_releases (source, version) values ('tracker', $1) on conflict (source, version) do update set last_seen_at = now()`, [version]).catch(() => {});
-  const was = waiting, ok = await turn.renew(version, { slots, running, done, email: providers.email?.name ?? null, sms: providers.sms?.name ?? null, rss_mb: Math.round(process.memoryUsage().rss / 1e6) });
+  const was = waiting, ok = await turn.renew(version, { features: ["diagnose"], slots, running, done, email: providers.email?.name ?? null, sms: providers.sms?.name ?? null, rss_mb: Math.round(process.memoryUsage().rss / 1e6) });
   lastOk = Date.now(); waiting = !ok;
   if (waiting !== was) log("info", waiting ? "another tracker is running, waiting" : "working", { id });
 };
@@ -85,6 +86,10 @@ void every(30_000, "schedule", async (c) => { await c.query(`select private.reco
 void every(800, "operator", async (c) => { if (!(await relayOperator(c, operator))) await pause(1200); });
 void every(30_000, "reader", async (c) => { const { startedAt, ...stats } = await reader<{ startedAt: string }>("/v1/stats", null, 10_000);
   await c.query(`insert into browser_workers (reader_id, started_at, stats) values ($1, $2, $3) on conflict (reader_id) do update set last_seen_at = now(), stats = excluded.stats`, [startedAt, startedAt, JSON.stringify(stats)]); });
+void every(60_000, "diagnoses", async (c) => {
+  // Present once its migration is installed. A new release of this program may arrive first.
+  if ((await c.query(`select to_regprocedure('private.diagnosis_upkeep(text)') is not null as ok`)).rows[0].ok) { const n = (await c.query(`select private.diagnosis_upkeep($1) as n`, [`${version ?? "local"} ${RULES_VERSION}`])).rows[0].n; if (n) log("info", "saved pages queued for a replay", { n }); }
+});
 void every(3_000, "notify", () => dispatch(db, { ...providers, appUrl }), false);
 void every(3_600_000, "maintenance", async (c) => { await c.query(`select private.daily_maintenance()`); await c.query(`select private.apply_retention()`);
   // Present once the billing migration is installed.

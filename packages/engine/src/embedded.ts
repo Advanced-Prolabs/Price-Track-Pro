@@ -4,7 +4,7 @@ import { normaliseCurrency, parsePriceValue } from "./money";
 import type { PriceCandidate, PriceKind, ProductIdentity, SignalSource, VariantOption } from "./types";
 
 type Json = Record<string, unknown>;
-const isObj = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
+export const isObj = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
 const text = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : null);
 
 const CURRENT = /^(price|currentprice|sellprice|sellingprice|finalprice|nowprice|priceincgst|priceinctax|offerprice|displayprice|unitprice)$/;
@@ -71,7 +71,7 @@ export function embeddedJson($: CheerioAPI): { label: string; body: unknown }[] 
   return out;
 }
 
-function nodeIdentity(n: Json): ProductIdentity {
+export function nodeIdentity(n: Json): ProductIdentity {
   const brand = isObj(n.brand) ? text(n.brand.name) : text(n.brand ?? n.vendor ?? n.manufacturer);
   return {
     ...emptyIdentity(), name: text(n.name ?? n.title ?? n.productName ?? n.displayName), brand,
@@ -81,7 +81,7 @@ function nodeIdentity(n: Json): ProductIdentity {
 }
 
 /** Only a node that is clearly this page's product may contribute, never one from a carousel. */
-function isPageProduct(n: ProductIdentity, page: ProductIdentity): boolean {
+export function isPageProduct(n: ProductIdentity, page: ProductIdentity): boolean {
   if (n.gtins.some((g) => page.gtins.includes(g))) return true;
   if (n.sku && page.sku && n.sku.toLowerCase() === page.sku.toLowerCase()) return true;
   const a = modelsOf(n), b = modelsOf(page);

@@ -5,9 +5,10 @@ import { assessAccess, DEFAULT_CONFIG } from "@ptp/engine";
 import { failureOf, FetchError } from "./fetch";
 import { acceptCookies, consentWall, lookAround, type CookieJar } from "./cookies";
 import { waitForProduct, type Readiness } from "./ready";
+import type { Recorder } from "./recorder";
 import { treeUsage } from "./usage";
 
-export interface RenderOptions { proxy: string; userAgent: string; timeoutMs?: number; allowNavigation: (url: string) => Promise<boolean>; config?: AdapterConfig; shot?: (p: PageSnapshot) => boolean; jar?: CookieJar; /** Another try after a page that didn't finish: allow it more time. */ patient?: boolean }
+export interface RenderOptions { proxy: string; userAgent: string; timeoutMs?: number; allowNavigation: (url: string) => Promise<boolean>; config?: AdapterConfig; shot?: (p: PageSnapshot) => boolean; jar?: CookieJar; /** Another try after a page that didn't finish: allow it more time. */ patient?: boolean; /** Follows this visit for a diagnosis. */ record?: Recorder }
 export interface Shot { data: string; width: number; height: number }
 export interface Rendered { page: PageSnapshot; readiness: Readiness | null; browserMs: number; requests: number; bytes: number; shot: Shot | null; /** A cookie notice still covers the page. */ consentWall: boolean; /** The page is built by its own scripts. */ scripted: boolean }
 export interface PoolOptions { max?: number; recycleAfter?: number; sandbox?: boolean; maxMb?: number; /** An installed browser to use instead of the one that comes with Playwright, such as msedge on Windows. */ channel?: string; /** For tests with a made-up certificate. No setting reaches this. */ extraArgs?: string[] }
@@ -103,7 +104,8 @@ export class BrowserPool {
     let hard: NodeJS.Timeout | undefined;
     try {
       await o.jar?.fill(ctx, url);
-      const page = await ctx.newPage(), watch = watchPage(page, o.allowNavigation, cfg.block);
+      const page = await ctx.newPage(); await o.record?.attach(page);
+      const watch = watchPage(page, o.allowNavigation, cfg.block);
       const work = (async (): Promise<Rendered> => {
         await watch.ready; await guardRedirects(page, o.allowNavigation, watch);
         const res = await page.goto(url, { waitUntil: "domcontentloaded", timeout }).catch((e: Error) => {
@@ -126,6 +128,7 @@ export class BrowserPool {
         const wall = status < 400 && !!readiness && readiness.outcome !== "ready" && (await consentWall(page)), scripted = status < 400 && (await page.evaluate(() => document.scripts.length > 0 && (document.body?.innerText ?? "").trim().length < 400).catch(() => false));
         const snapshot = await capture(page, url, status, headers, watch);
         if (status < 400 && (await clear())) await o.jar?.keep(ctx, url);
+        await o.record?.finish(page);
         return { page: snapshot, readiness, browserMs: Date.now() - started, requests: watch.count(), bytes: watch.bytes(), shot: o.shot?.(snapshot) ? await takeShot(page) : null, consentWall: wall, scripted };
       })();
       const crash = new Promise<never>((_, rej) => page.on("crash", () => rej(crashed("the page crashed the browser"))));

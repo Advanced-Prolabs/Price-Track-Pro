@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getDomain } from "tldts";
 import { z } from "zod";
+import { parseOwnVisit, type OwnVisit } from "@ptp/engine/visit";
 import { adminSession } from "@/app/(admin)/admin/_lib/admin";
 import { adminError, cents, sydneyToIso } from "@/app/(admin)/admin/_lib/text";
 import type { FormState } from "@/components/client";
@@ -43,6 +44,19 @@ export async function confirmPage(_: FormState, f: FormData): Promise<FormState>
   const p_cents = cents(f.get("price")); if (!p_cents) return { message: "Enter the price you can see, such as 199 or 199.95." };
   return run("admin_confirm_page", { p_session: id(f), p_cents, p_record: f.get("record") === "on", p_rule: f.get("rule") === "on", ...why(f) }, "Saved. The page is now a test page for this store.");
 }
+
+// Looking inside one page
+export async function startDiagnosis(_: FormState, f: FormData): Promise<FormState> {
+  const w = s(f, "window"), r = await call<string>("admin_start_diagnosis", { p_url: s(f, "url") || null, p_listing: maybe(f, "listing"), p_visible: w === "visible" ? true : w === "hidden" ? false : null, ...why(f) });
+  if (r.message !== undefined) return { message: r.message }; redirect(`/admin/browser/diagnose/${r.data}`);
+}
+/** Takes a visit that a person measured in their own browser. It is checked again here, so nothing but the cleaned list can be saved. */
+export async function attachVisit(diagnosis: string, visit: string | null): Promise<string | null> {
+  let p_visit: OwnVisit | null = null;
+  if (visit !== null) { try { p_visit = visit.length < 400_000 ? parseOwnVisit(JSON.parse(visit)) : null; } catch { /* reported below */ } if (!p_visit) return "Nothing useful was found to add."; }
+  return (await call("admin_attach_visit", { p_id: z.uuid().parse(diagnosis), p_visit })).message ?? null;
+}
+export async function suggestRules(_: FormState, f: FormData): Promise<FormState> { return run("admin_diagnosis_rules", { p_id: id(f), ...why(f) }, "Suggested. It is being tested on other products of this store."); }
 
 // Stores and their rules
 export async function studyStore(_: FormState, f: FormData): Promise<FormState> {

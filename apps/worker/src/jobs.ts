@@ -2,13 +2,14 @@ import type pg from "pg";
 import { getDomain } from "tldts";
 import { adapterFor, backoffSeconds, canonicalUrl, categorise, isRetryable, RECOVERY, recoveryWait, type Check, type ExtractionResult, type ObservationStatus, type PublicData, type VisitMethod } from "@ptp/engine";
 import { knowledgeOf, learn, refused, runAdapterTest, runDiscovery, runHumanPrice, type Insight, type Replayer, type SavedConfig } from "./intelligence";
+import { runDiagnosis, type Diagnoser } from "./diagnose";
 import { recordReading } from "./record";
 import { acquire, countSources, recordFailure, runFeed, type Downloader } from "./sources";
 
 export interface Extraction { result: ExtractionResult; httpStatus: number | null; retryAfterSeconds: number | null; insight?: Insight; /** What the store itself answered, when another source then gave the price. */ visit?: Extraction }
 export interface ExtractionRequest { url: string; variantKey: string | null; allowBrowser: boolean; saved?: SavedConfig | null; order?: VisitMethod[]; compare?: boolean; currentCents?: number | null; publicData?: PublicData | null; patient?: boolean; mode?: "check" | "discover" | "test"; knownCents?: number | null }
 export type Extractor = (req: ExtractionRequest) => Promise<Extraction>;
-export interface Job { id: string; kind: "preview" | "monitor" | "recheck" | "discover" | "adapter_test" | "human" | "feed"; subject_id: string | null; payload: Record<string, unknown>; listing_id: string | null; preview_id: string | null; retailer_id: string | null; attempts: number; max_attempts: number }
+export interface Job { id: string; kind: "preview" | "monitor" | "recheck" | "discover" | "adapter_test" | "human" | "feed" | "diagnose"; subject_id: string | null; payload: Record<string, unknown>; listing_id: string | null; preview_id: string | null; retailer_id: string | null; attempts: number; max_attempts: number }
 
 export async function inTx<T>(db: pg.Pool, fn: (tx: pg.PoolClient) => Promise<T>): Promise<T> {
   const tx = await db.connect();
@@ -21,11 +22,12 @@ export const policyFor = async (db: pg.Pool | pg.PoolClient, where: string, v: s
 const byDomain = (db: pg.Pool | pg.PoolClient, domain: string) => policyFor(db, "r.id = (select retailer_id from retailer_domains where domain = $1)", domain);
 
 /** Runs one claimed job to a final state. Safe to call twice for the same job. */
-export async function runJob(db: pg.Pool, job: Job, extract: Extractor, now = () => new Date(), replay?: Replayer, download?: Downloader): Promise<void> {
+export async function runJob(db: pg.Pool, job: Job, extract: Extractor, now = () => new Date(), replay?: Replayer, download?: Downloader, diagnose?: Diagnoser): Promise<void> {
   try {
     switch (job.kind) {
       case "preview": await runPreview(db, job, extract, now, download); break;
       case "feed": await runFeed(db, job, download); break;
+      case "diagnose": await runDiagnosis(db, job, diagnose); break;
       case "discover": await runDiscovery(db, job, extract, replay); break;
       case "adapter_test": await runAdapterTest(db, job, extract, replay); break;
       case "human": await runHumanPrice(db, job, now); break;

@@ -1,8 +1,9 @@
 import type { CheerioAPI } from "cheerio";
 import { classifyContext } from "./classify";
 import { findMoney, parsePriceValue } from "./money";
+import { valuesAt } from "./data";
 import type { AdapterConfig } from "./config";
-import type { PriceCandidate, PriceKind } from "./types";
+import type { PriceCandidate, PriceKind, ProductIdentity } from "./types";
 
 /**
  * A retailer adapter is data plus small pure functions. It cannot run code supplied by an
@@ -45,11 +46,12 @@ const base = (a: Partial<RetailerAdapter> & Pick<RetailerAdapter, "id" | "name" 
 export const genericAdapter: RetailerAdapter = base({ id: "generic", name: "Generic", domains: [], ...shopifyVariant, knownIssues: [] });
 
 export const ADAPTERS: RetailerAdapter[] = [
-  base({ id: "jbhifi", name: "JB Hi-Fi", domains: ["jbhifi.com.au"], isProductUrl: (u) => /^\/products\/[^/]+/.test(u.pathname), ...shopifyVariant }),
-  base({ id: "thegoodguys", name: "The Good Guys", domains: ["thegoodguys.com.au"] }),
-  base({ id: "harveynorman", name: "Harvey Norman", domains: ["harveynorman.com.au"] }),
-  base({ id: "binglee", name: "Bing Lee", domains: ["binglee.com.au"], isProductUrl: (u) => /^\/products\/[^/]+/.test(u.pathname), ...shopifyVariant }),
-  base({ id: "appliancesonline", name: "Appliances Online", domains: ["appliancesonline.com.au"], isProductUrl: (u) => /^\/product\/[^/]+/.test(u.pathname) }),
+  base({ id: "jbhifi", name: "JB Hi-Fi", domains: ["jbhifi.com.au"], knownIssues: ["Its published rules ask for signed requests, which we do not send, so it is never opened"], isProductUrl: (u) => /^\/products\/[^/]+/.test(u.pathname), ...shopifyVariant }),
+  base({ id: "thegoodguys", name: "The Good Guys", domains: ["thegoodguys.com.au"], version: "1.1.0", knownIssues: ["One page was read live on 23 December 2026. Some of our connections were refused the day before"] }),
+  base({ id: "harveynorman", name: "Harvey Norman", domains: ["harveynorman.com.au"], knownIssues: ["Asked for a human check on 22 December 2026"] }),
+  base({ id: "binglee", name: "Bing Lee", domains: ["binglee.com.au"], knownIssues: ["Refused our first request on 22 December 2026"], isProductUrl: (u) => /^\/products\/[^/]+/.test(u.pathname), ...shopifyVariant }),
+  base({ id: "appliancesonline", name: "Appliances Online", domains: ["appliancesonline.com.au"], version: "1.1.0", isProductUrl: (u) => /^\/product\/[^/]+/.test(u.pathname), knownIssues: ["Its data can say sold out while the page still sells the product", "Its product data answer at /api/v2/product/slug/* held the right price on four pages on 23 December 2026"] }),
+  base({ id: "myer", name: "Myer", domains: ["myer.com.au"], isProductUrl: (u) => /^\/p\/[^/]+/.test(u.pathname), knownIssues: ["One page was read live on 23 December 2026"] }),
 ];
 
 export function adapterFor(url: string | URL, adapters = ADAPTERS): RetailerAdapter {
@@ -58,7 +60,7 @@ export function adapterFor(url: string | URL, adapters = ADAPTERS): RetailerAdap
 }
 
 export interface AdapterHits { candidates: PriceCandidate[]; tried: number; matched: number }
-export function runSelectors($: CheerioAPI, adapter: RetailerAdapter, blobs: { label: string; body: unknown }[] = []): AdapterHits {
+export function runSelectors($: CheerioAPI, adapter: RetailerAdapter, blobs: { label: string; body: unknown }[] = [], product: ProductIdentity | null = null): AdapterHits {
   const out: PriceCandidate[] = [];
   const validated = adapter.validatedOn !== null;
   for (const s of adapter.selectors) {
@@ -74,7 +76,7 @@ export function runSelectors($: CheerioAPI, adapter: RetailerAdapter, blobs: { l
   }
   const paths = adapter.config?.dataPaths ?? [];
   for (const d of paths) {
-    const found = new Set(blobs.filter((b) => b.label === d.label).map((b) => cents(at(b.body, d.path), d.unit)).filter((c) => c !== null));
+    const found = new Set(blobs.filter((b) => b.label === d.label).flatMap((b) => valuesAt(b.body, d.path, product)).map((v) => cents(v, d.unit)).filter((c) => c !== null));
     if (found.size === 1) out.push({ amountCents: [...found][0]!, currency: null, kind: d.kind, source: "adapter", evidence: `${adapter.id}:${d.label}:${d.path}`.slice(0, 120), validated });
   }
   // A was-price is only there during a sale, so its absence says nothing about the page.
@@ -82,5 +84,4 @@ export function runSelectors($: CheerioAPI, adapter: RetailerAdapter, blobs: { l
   return { candidates: out, tried: needed.length, matched: got };
 }
 
-const at = (v: unknown, path: string): unknown => path.split(".").reduce<unknown>((o, k) => (typeof o === "object" && o !== null && Object.hasOwn(o, k) ? (o as Record<string, unknown>)[k] : undefined), v);
 const cents = (v: unknown, unit: "dollars" | "cents") => unit === "dollars" ? parsePriceValue(v) : typeof v === "number" && Number.isInteger(v) && v > 0 ? v : null;
