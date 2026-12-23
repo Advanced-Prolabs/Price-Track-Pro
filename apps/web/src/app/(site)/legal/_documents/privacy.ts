@@ -32,7 +32,7 @@ export const privacy: LegalDocument = {
       "We do not use your information for a different purpose unless you agree, you would reasonably expect it and it is related, or the law requires or allows it.",
     ] },
     { title: "Marketing", body: ["We send news and offers only if you turn them on. They are off to begin with, and your alerts work the same either way. You can turn them off in [Account settings](/settings) or by contacting us. Price alert and trial reminder emails have a link that stops that kind of message without signing in, and you can stop SMS alerts by reply or link, as the message says. Every marketing message will say who sent it and how to stop."] },
-    { title: "Shared prices and your privacy", body: ["When we check a product page, the price goes into a history that all customers can use. That history holds the store, product, price, time and page address. It does not hold your name, account, target price or the fact that you are tracking the product. The record of who tracks what is kept separately and is not shown to other customers.", "Stores do not receive your details from us. Our checker visits the page for everyone and does not say who asked. If you click through to a store, that store’s own privacy policy applies."] },
+    { title: "Shared prices and your privacy", body: ["When we check a product page, the price goes into a history that all customers can use. That history holds the store, product, price, time and page address. It does not hold your name, account, target price or the fact that you are tracking the product. The record of who tracks what is kept separately and is not shown to other customers.", "Stores do not receive your details from us. Our checker visits the page for everyone and does not say who asked. If we ask a product data company for a price, we send the product link or details, and nothing about you. If you click through to a store, that store’s own privacy policy applies."] },
     { title: "Who receives your information", body: [
       "We use suppliers to run the service. They may use the information only to provide their service to us, or as the law requires.",
       { head: ["Supplier", "What it handles", "Where"], rows: [
@@ -57,9 +57,9 @@ export const privacy: LegalDocument = {
     { title: "How long we keep it", body: [
       { head: ["Information", "How long"], rows: [
         ["Your profile, products, rules, alerts, notifications and message history", "Until you delete the item, where you can, or your account. Alerts, notifications and message history are also removed after 13 months. We do not delete inactive accounts automatically."],
-        ["Links you checked but did not add", "About 7 days. A page we read successfully may stay in the shared product list, without a link to you."],
+        ["The record of each link you paste", "About 7 days. Products you track stay in your account as described above, and a page we read may stay in the shared product list without a link to you."],
         ["Phone verification codes", "They work for 10 minutes. The record is removed within about 2 days."],
-        ["Technical records of failed page checks", "30 to 60 days"],
+        ["Technical records of failed page checks", "Up to 90 days"],
         ["Records of accepted terms and consents", "Until you delete your account"],
         ["Support messages and match reports", "24 months after they are closed. If you delete your account, we remove the words you wrote straight away and keep only an entry with no name."],
         ["Coded form of your email address", "If you delete your account, we keep it until 24 months after your trial ended, so that the free trial cannot be used twice."],

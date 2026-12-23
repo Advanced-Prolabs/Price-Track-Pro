@@ -40,14 +40,14 @@ export const terms: LegalDocument = {
       "To ask for a refund, use [Help and support](/support) or email {{contact_email}}. We aim to answer within 5 business days. We send approved refunds to the payment method you used.",
     ] },
     { title: "What to know about prices", body: [
-      "Each price we show is the advertised price we read at the time and store shown beside it. It is not a quote, an offer or a guaranteed checkout price. We cannot make a store honour it. Check the price, stock, delivery cost and store’s terms before you buy.",
+      "Each price we show is the advertised price found for that store at the time shown beside it. We usually read it on the store’s page. It can also come from a data feed, a product data company or one of our staff. It is not a quote, an offer or a guaranteed checkout price. We cannot make a store honour it. Check the price, stock, delivery cost and store’s terms before you buy.",
       ["Prices can change at any time after we check them.", "Delivery, coupons, member prices, trade-ins and choices such as size or colour can change what you pay.", "We compare the price information on a page and hold back readings that look wrong. Even so, we can misread a page, miss a change or match the wrong product.", "Stock information comes from the store’s page and can be out of date.", "A store’s “was” or recommended price is the store’s own claim. We do not check that it was ever charged."],
       "If you see a wrong price or a wrong product match, please report it. We will look into it and correct our records where needed.",
     ] },
     { title: "Limits on monitoring", body: [
-      "The checking times on the pricing page are the most often we check. The actual time between checks can be longer. For example, we slow down for pages whose price rarely changes, when a store limits us, and when a check fails.",
+      "The checking times on the pricing page are the most often we check. The actual time between checks can be longer. For example, we slow down when a store limits us, when we are busy and when a check fails.",
       "Some stores do not allow automated checks. We follow their instructions to automated visitors and we do not try to get around a block. We may refuse a link, or stop checking a store, for that reason. A store can also change its website in a way that stops us reading it until we make a fix.",
-      "Before you add a link, we show you whether we can read it. We show the time of the last confirmed price, so that you can see if checks have stopped.",
+      "You can add a link before we know whether we can read it. We then show whether the page is being checked, is waiting for a confirmed price or cannot be checked. We show the time of the last confirmed price, so that you can see if checks have stopped.",
     ] },
     { title: "Alerts", body: [
       "We send alerts in the app and by email. SMS is available on some plans, for Australian mobile numbers that you have verified. SMS alerts have a monthly limit shown on your plan, and they stop for the month when you reach it.",

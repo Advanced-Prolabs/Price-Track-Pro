@@ -1,6 +1,6 @@
 # Data, retention and supplier register
 
-Draft for legal review. This describes what the code does at commit `f99db39`. Update it, and the privacy policy, whenever a table, supplier or region changes.
+Draft for legal review. This describes what the code does at commit `c05cfe0`. Update it, and the privacy policy, whenever a table, supplier or region changes.
 
 ## Personal information and how long it stays
 
@@ -25,6 +25,8 @@ Draft for legal review. This describes what the code does at commit `f99db39`. U
 | Security events | `security_events` | 24 months | None |
 | Use counters, which can include a mobile number | `private.rate_limits` | Daily job, 2 days | None |
 | Failed-page diagnostics (mostly not personal) | `extraction_diagnostics` | Daily job, 30 days | None |
+| Failures at stores (not personal) | `failure_events` | Daily job, 90 days | None |
+| Staff member who entered or approved a price, with a note | `price_observations` | Never | Readable by customers who track the product. Limit it to staff. |
 
 Shared price records (`products`, `product_listings`, `price_observations`, `price_history_aggregates`) hold no customer number. They stay after an account is deleted.
 

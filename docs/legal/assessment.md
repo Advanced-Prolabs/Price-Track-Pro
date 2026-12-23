@@ -5,7 +5,7 @@ Draft for review by an Australian-qualified lawyer. Checked on 22 December 2026.
 ## The five things that matter most
 
 1. **Treat alerts as commercial messages.** A price alert names a store and links to a page about a product, so a regulator could see it that way. Opt-outs that work without signing in are now built. The business name and contact details must still be filled in, and the SMS sender set up, before launch.
-2. **Store access is the largest unresolved legal risk.** No store's website terms have been reviewed. The code respects robots.txt and blocks, but that does not settle whether a store's terms forbid automated checks.
+2. **Store access is the largest unresolved legal risk.** No store's website terms have been reviewed. Customers can now track a link from any store, and by default a page is checked about every 5 minutes. The code respects robots.txt and blocks, but that does not settle whether a store's terms forbid automated checks.
 3. **Subscription rules change on 1 July 2027.** The new law sets rules for what customers see at the point of sale, for ongoing notices and for online cancellation. Build billing to that standard now.
 4. **Do not rely on the small business exemption.** Follow the Australian Privacy Principles (APPs) from the start.
 5. **Consumers must keep their full rights.** The terms do not cap liability to consumers, because consumer guarantees cannot be excluded and a "no liability" term can itself be misleading.
@@ -92,15 +92,18 @@ Older contracts come under sections 48E and 48F when they renew or change, so su
 This area is less settled, and needs specific legal advice.
 
 - **Prices as facts.** In [IceTV v Nine](https://cdn.hcourt.gov.au/assets/publications/judgment-summaries/2009/hca14-2009-04-22.pdf) the High Court found that copying time and title information from a TV schedule did not infringe copyright. That supports recording bare prices. It does not cover photos, descriptions or reviews. The database stores an image address, and a product title. No store image is displayed today. Do not display or copy images without permission.
-- **Website terms.** A store's terms may forbid automated access. Whether they bind a visitor who never clicked "agree" depends on the facts. The brief says to follow them, so someone must read them for each store. JB Hi-Fi is switched off, because its published rules require automated visitors to sign their requests. Every other store, including the other four named ones, is marked "unreviewed", and the app still checks an unreviewed store unless `reviewed_stores_only` is turned on. **Recommendation:** turn it on for launch.
+- **Website terms.** A store's terms may forbid automated access. Whether they bind a visitor who never clicked "agree" depends on the facts. The brief says to follow them, so someone must read them for each store. JB Hi-Fi is switched off, because its published rules require automated visitors to sign their requests. Every other store, including the other four named ones, is marked "unreviewed", and the app still checks an unreviewed store unless `reviewed_stores_only` is turned on. **Recommendation:** turn it on for launch. More frequent visits to more stores make a complaint more likely and harder to defend, so consider a longer interval for unreviewed stores.
 - **Getting around controls.** Doing so could raise criminal computer-access law and other claims. The checker identifies itself, follows robots.txt, stops when refused and does not solve CAPTCHAs. **Never add features that hide the checker or defeat blocks.** An earlier request for this project asked for that; the current brief forbids it.
+- **Refusals.** After a refusal the checker waits a day, then may try once more under the same name. After three refusals it stops until a person decides. The Good Guys refused once on 22 December 2026 and answered later that day, so it is open again as "unreviewed". Trying again after a refusal is a question for the lawyer.
+- **Cookie notices and page movement.** At the owner's request, the browser now accepts ordinary cookie notices, moves the pointer and scrolls so that pages load. It keeps a store's cookies in memory for up to a day, leaves out known robot-check cookies, and still gives its own name. Accepting agrees to a store's choices on our behalf; declining is the lower-risk default.
+- **Feeds and data companies.** None is connected. An administrator must write down why each may be used. Check that its terms allow showing prices to paying customers and keeping history.
 - **Personal information on pages.** Seller names or reviews can be personal information. The engine keeps product fields only. Diagnostic records are deleted after 30 days.
 - **Names and logos.** Use store names only to identify the store. Do not suggest endorsement.
 
 ## 8. Questions for the lawyer
 
 1. Is a price alert a commercial message, and is it enough that the customer set it up?
-2. For each launch store, do its terms allow this use? Is written permission needed? Is "unreviewed" an acceptable basis for checking any store?
+2. For each launch store, do its terms allow this use? Is written permission needed? Is "unreviewed" an acceptable basis for checking any store, about every 5 minutes? May the checker try again a day after a refusal, and accept a store's cookie notice?
 3. Is the liability section fair and enforceable for consumers and for small businesses?
 4. Are the change, suspension and refund sections safe under the unfair terms rules?
 5. Can we keep a coded email address after deletion to stop repeat trials, and for how long?
