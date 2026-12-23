@@ -14,3 +14,7 @@ export * from "./config";
 export * from "./structure";
 export * from "./propose";
 export * from "./review";
+export * from "./failure";
+export * from "./sources";
+export * from "./platform";
+export * from "./feeds";

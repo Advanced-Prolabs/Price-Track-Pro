@@ -1,7 +1,7 @@
 import type pg from "pg";
 import {
   assessObservation, evaluateRule, planNextCheck, DEFAULT_PROFILES, normaliseBrand, matchProducts, modelsOf, emptyIdentity,
-  type Assessment, type Baseline, type Currency, type ExtractionResult, type ListingView, type ProductIdentity, type Profiles, type Rule, type StockStatus,
+  type Assessment, type Baseline, type Currency, type ExtractionResult, type ListingView, type ProductIdentity, type Profiles, type Rule, type SourceMethod, type StockStatus,
 } from "@ptp/engine";
 
 export type Tx = pg.PoolClient;
@@ -41,7 +41,7 @@ export async function linkProduct(tx: Tx, listingId: string, id: ProductIdentity
 }
 
 /** Writes one reading, updates the listing and raises alerts, all in the caller's transaction. */
-export async function recordReading(tx: Tx, o: { listingId: string; jobId: string; result: ExtractionResult; now: Date; retryAfterSeconds?: number | null; by?: string | null }): Promise<Recorded> {
+export async function recordReading(tx: Tx, o: { listingId: string; jobId: string; result: ExtractionResult; now: Date; retryAfterSeconds?: number | null; by?: string | null; channel?: SourceMethod | null; provenance?: Record<string, unknown> | null }): Promise<Recorded> {
   const { result: r, now } = o;
   const l = (await tx.query(`select * from product_listings where id = $1 for update`, [o.listingId])).rows[0] as ListingRow;
   const recent = (await tx.query(`select amount_cents from price_observations where listing_id = $1 and status = 'confirmed' and observed_at > $2::timestamptz - interval '120 days' order by observed_at desc limit 20`, [l.id, now])).rows.map((x) => x.amount_cents as number);
@@ -52,14 +52,15 @@ export async function recordReading(tx: Tx, o: { listingId: string; jobId: strin
   let productId = l.product_id;
   if (!productId && ["confirmed", "probable"].includes(a.status)) productId = await linkProduct(tx, l.id, r.product);
 
-  const ins = await tx.query(
-    `insert into price_observations (listing_id, retailer_id, product_id, job_id, observed_at, status, amount_cents, currency, original_cents, discount_pct, member_cents, delivery_cents, stock, confidence, method, adapter_id, adapter_version, variant_key, source_url, reason, signals, reviewed_by, reviewed_at)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22::uuid,case when $22::uuid is not null then $5::timestamptz end) on conflict (job_id) do nothing returning id`,
+  const unchanged = await sameAsLast(tx, l, a, r, now); // A page is read 288 times a day. A price that stays the same is written every six hours.
+  const ins = unchanged ? { rows: [{ id: unchanged }] } : await tx.query(
+    `insert into price_observations (listing_id, retailer_id, product_id, job_id, observed_at, status, amount_cents, currency, original_cents, discount_pct, member_cents, delivery_cents, stock, confidence, method, adapter_id, adapter_version, variant_key, source_url, reason, signals, reviewed_by, reviewed_at, channel, provenance)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22::uuid,case when $22::uuid is not null then $5::timestamptz end,$23,$24) on conflict (job_id) do nothing returning id`,
     [l.id, l.retailer_id, productId, o.jobId, now, a.status, r.amountCents, r.currency, r.originalCents, r.discountPct, r.memberCents, r.deliveryCents, r.stock, r.confidence.score, r.method, r.adapterId, r.adapterVersion, l.variant_key, l.url, r.reason,
-      JSON.stringify({ ...r.confidence, notes: r.notes }), o.by ?? null]);
+      JSON.stringify({ ...r.confidence, notes: r.notes }), o.by ?? null, o.channel ?? null, o.provenance ? JSON.stringify(o.provenance) : null]);
   const observationId = ins.rows[0]?.id as string | undefined;
   if (!observationId) return { observationId: null, assessment: a, alerts: 0, duplicate: true };
-  for (const c of a.checks) await tx.query(`insert into price_validation_results values ($1,$2,$3,$4)`, [observationId, c.name, c.passed, c.detail]);
+  if (!unchanged) for (const c of a.checks) await tx.query(`insert into price_validation_results values ($1,$2,$3,$4)`, [observationId, c.name, c.passed, c.detail]);
 
   const confirmed = a.status === "confirmed";
   const failed = r.amountCents === null && a.status !== "product_unavailable";
@@ -93,6 +94,13 @@ export async function recordReading(tx: Tx, o: { listingId: string; jobId: strin
   const readable = confirmed || (a.status === "product_unavailable" && l.current_cents !== null);
   const alerts = readable ? await raiseAlerts(tx, l, { observationId, now, priceChanged, stockChanged: stock !== l.stock }) : 0;
   return { observationId, assessment: a, alerts, duplicate: false };
+}
+
+/** The stored reading that says the same as this one, if it is recent. */
+async function sameAsLast(tx: Tx, l: ListingRow, a: Assessment, r: ExtractionResult, now: Date): Promise<string | null> {
+  if (a.status !== "confirmed" || r.method === "human") return null;
+  const o = (await tx.query(`select id, status, amount_cents, currency, original_cents, member_cents, stock, observed_at from price_observations where listing_id = $1 order by observed_at desc limit 1`, [l.id])).rows[0];
+  return o && o.status === "confirmed" && o.amount_cents === r.amountCents && o.currency === r.currency && o.original_cents === r.originalCents && o.member_cents === r.memberCents && o.stock === r.stock && now.getTime() - o.observed_at.getTime() < 6 * 3_600_000 ? o.id : null;
 }
 
 const hours = (now: Date, at: Date | null) => (at ? (now.getTime() - at.getTime()) / 3_600_000 : null);

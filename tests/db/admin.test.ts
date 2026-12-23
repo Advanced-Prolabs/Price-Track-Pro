@@ -32,6 +32,8 @@ const WRITES: [string, object, string[]][] = [
   ["admin_view_as", { p_user: ID, p_reason: why }, []], ["admin_stop_viewing", {}, []],
   ["admin_delete_customer", { p_user: ID, p_email: "", p_reason: why }, []], ["admin_tracked_product", { p_id: ID, p_action: "pause", p_reason: why }, ["support"]],
   ["admin_review_task", { p_id: ID, p_action: "resolve", p_reason: why }, ["ops"]], ["admin_open_browser", { p_retailer: ID, p_url: "https://x.example", p_listing: null, p_task: null, p_reason: why }, ["ops"]], ["admin_browser_action", { p_session: ID, p_kind: "look" }, ["ops"]], ["admin_browser_session", { p_id: ID }, ["ops"]],
+  ["admin_store_switch", { p_id: ID, p_on: false, p_reason: why }, ["ops"]], ["admin_set_source", { p_retailer: ID, p_method: "page", p_on: false, p_reason: why }, ["ops"]], ["admin_save_data_source", { p_id: ID, p: {}, p_reason: why }, ["ops"]], ["admin_record_access", { p_retailer: ID, p_recurring: "none", p_note: "", p_reason: why }, ["ops"]],
+  ["admin_record_observation", { p_listing: ID, p_cents: 100, p_stock: null, p_seen_at: null, p_via: "phone", p_reference: "", p_same_product: true, p_reason: why }, ["ops"]],
   ["admin_record_price", { p_listing: ID, p_cents: 100, p_stock: null, p_reason: why }, ["ops"]], ["admin_confirm_page", { p_session: ID, p_cents: 100, p_record: false, p_rule: false, p_reason: why }, ["ops"]], ["admin_start_discovery", { p_url: "", p_domain: "", p_reason: why }, ["ops"]], ["admin_adapter_version", { p_id: ID, p_action: "activate", p_urls: null, p_reason: why }, ["ops"]],
   ["admin_rollback_adapter", { p_retailer: ID, p_reason: why }, ["ops"]], ["admin_save_profile", { p_code: "none", p_minutes: 60, p_reason: why }, ["ops"]], ["admin_save_promotion", { p_id: ID, p_name: null, p_retailer: null, p_starts: null, p_ends: null, p_reason: why }, ["ops"]], ["admin_browser_setting", { p_key: "none", p_value: 1, p_reason: why }, ["ops"]],
 ];
@@ -40,7 +42,7 @@ const READS: [string, object, string[]][] = [
   ["admin_extraction_summary", {}, ["ops", "tech", "auditor"]], ["admin_retailers", {}, ["ops", "tech", "auditor"]], ["admin_history_summary", {}, ["ops", "tech", "auditor"]], ["admin_notifications", {}, ["ops", "tech", "auditor"]], ["admin_system_health", {}, ["ops", "tech", "auditor"]],
   ["admin_team", {}, ["tech", "auditor"]], ["admin_export_audit", { p_from: "2026-01-01", p_to: "2026-02-01" }, ["tech", "auditor"]], ["admin_legal_summary", {}, ["ops", "tech", "auditor"]],
   ["admin_customer_access", { p_user: ID }, ["support", "billing", "auditor"]], ["admin_sign_ins", {}, ["tech", "auditor"]], ["admin_database_activity", {}, ["ops", "tech", "auditor"]], ["admin_price_errors", {}, ["ops", "tech", "auditor"]], ["admin_search", { p_query: "zz" }, ["support", "billing", "ops", "tech", "auditor"]],
-  ["admin_browser_overview", {}, ["ops", "tech", "auditor"]], ["admin_store_intelligence", {}, ["ops", "tech", "auditor"]], ["admin_review_tasks", {}, ["ops", "tech", "auditor"]], ["admin_shot", { p_kind: "reading", p_id: ID }, ["ops", "tech", "auditor"]], ["admin_browser_diagnostics", {}, ["ops", "tech", "auditor"]], ["admin_schedule_summary", {}, ["ops", "tech", "auditor"]],
+  ["admin_compatibility", {}, ["ops", "tech", "auditor"]], ["admin_browser_overview", {}, ["ops", "tech", "auditor"]], ["admin_store_intelligence", {}, ["ops", "tech", "auditor"]], ["admin_review_tasks", {}, ["ops", "tech", "auditor"]], ["admin_shot", { p_kind: "reading", p_id: ID }, ["ops", "tech", "auditor"]], ["admin_browser_diagnostics", {}, ["ops", "tech", "auditor"]], ["admin_schedule_summary", {}, ["ops", "tech", "auditor"]],
 ];
 
 describe("permissions", () => {
@@ -188,7 +190,7 @@ describe("operations", () => {
   it("needs evidence before a store is marked allowed, and stops its queue when switched off", async () => {
     const l = await makeListing({ retailer: "Bing Lee" }), before = (await audited("retailer.update", l.retailerId)).length; const base = { access: "unreviewed", allow_browser: true, allow_shared_history: true, min_interval_minutes: 720, max_concurrency: 1, min_delay_seconds: 10, enabled: true, terms_url: "", review_note: "", known_issues: "" };
     const save = (o: object) => call(ops.client, "admin_update_retailer", { p_id: l.retailerId, p: { ...base, ...o }, p_reason: why });
-    await expect(save({ access: "allowed" })).rejects.toThrow("review_needed"); await expect(save({ min_interval_minutes: 60 })).rejects.toThrow("unreviewed_limits"); await expect(save({ access: "root" })).rejects.toThrow("bad_input");
+    await expect(save({ access: "allowed" })).rejects.toThrow("review_needed"); await expect(save({ max_concurrency: 2 })).rejects.toThrow("unreviewed_limits"); await expect(save({ min_interval_minutes: 4 })).rejects.toThrow("bad_input"); await expect(save({ access: "root" })).rejects.toThrow("bad_input");
     await save({ access: "allowed", terms_url: "https://www.binglee.com.au/terms", review_note: "Terms read, robots.txt allows product pages", min_interval_minutes: 360, max_concurrency: 2 }); expect((await one(`select reviewed_by from retailer_access_policies where retailer_id = $1`, l.retailerId)).reviewed_by).toBe(ops.id);
     const j = (await one(`insert into monitoring_jobs (kind, listing_id, retailer_id) values ('monitor', $1, $2) returning id`, l.listingId, l.retailerId)).id; await save({ enabled: false }); expect((await one(`select status from monitoring_jobs where id = $1`, j)).status).toBe("cancelled");
     await expect(call(ops.client, "admin_retry_job", { p_job: j, p_reason: why })).rejects.toThrow("check_not_possible"); await save({}); await call(ops.client, "admin_retry_job", { p_job: j, p_reason: why });
@@ -203,7 +205,7 @@ describe("operations", () => {
   it("slows every check when the global minimum is raised", async () => {
     const l = await makeListing(); const hours = async () => { await db.query(`update product_listings set last_checked_at = now(), next_check_at = now() + interval '1 hour' where id = $1`, [l.listingId]); return Number((await one(`select round(extract(epoch from next_check_at - now()) / 3600) as h from product_listings where id = $1`, l.listingId)).h); };
     expect(await hours()).toBe(1); const set = (n: unknown) => call(ops.client, "admin_set_setting", { p_key: "global_min_interval_minutes", p_value: n, p_reason: why });
-    await set(1440); expect(await hours()).toBe(24); for (const bad of [5, "60", true, 1.5, null]) await expect(set(bad), String(bad)).rejects.toThrow(/bad_input/); await set(15); expect(await hours()).toBe(1);
+    await set(1440); expect(await hours()).toBe(24); for (const bad of [4, "60", true, 1.5, null]) await expect(set(bad), String(bad)).rejects.toThrow(/bad_input/); await set(5); expect(await hours()).toBe(1);
   });
   it("sends a failed email again but never a failed SMS", async () => {
     const c = await makeUser(); const add = async (ch: string) => (await one(`insert into notification_deliveries (user_id, channel, template, status) values ($1, $2, 'notice', 'failed') returning id`, c.id, ch)).id; const e = await add("email"), s = await add("sms");

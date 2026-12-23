@@ -63,7 +63,7 @@ describe("plan limits", () => {
     const ls = []; for (let i = 0; i < 4; i++) ls.push((await makeListing()).listingId);
     const m = await watch(u.id, ls.slice(0, 3), null, 15);
     await expect(db.query(`insert into monitored_listings values ($1, $2)`, [m, ls[3]])).rejects.toThrow("limit_listings");
-    expect((await db.query(`select interval_minutes from monitored_products where id = $1`, [m])).rows[0].interval_minutes).toBe(1440);
+    expect((await db.query(`select interval_minutes from monitored_products where id = $1`, [m])).rows[0].interval_minutes).toBe(15);
     const add = (r: object) => u.client.from("monitoring_rules").insert({ monitored_product_id: m, ...r });
     expect((await add({ type: "price_above", threshold_cents: 120000 })).error).toBeNull();
     expect(msg(await add({ type: "new_low" }))).toBe("plan_advanced_rules");

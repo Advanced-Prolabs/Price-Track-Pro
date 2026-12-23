@@ -44,18 +44,3 @@ function lookAtPage(selector: string | null): Look {
   let own = ""; try { own = selector ? (document.querySelector<HTMLElement>(selector)?.innerText ?? "").trim() : ""; } catch { /* checked before it is saved */ }
   return { state: document.readyState, heading: (h1?.innerText ?? "").trim().slice(0, 200), prices: prices.join("~"), own: /\d/.test(own) ? own : "", title: document.title, text: (document.body?.innerText ?? "").slice(0, 1600), data: [...document.querySelectorAll('script[type*="ld+json"]')].some((s) => /"price"/.test(s.textContent ?? "")) };
 }
-
-/** Closes a cookie banner by declining or dismissing it. It never agrees to anything on anyone's behalf. */
-export async function declineConsent(page: Page): Promise<string | null> {
-  return page.evaluate(() => {
-    const box = document.querySelectorAll<HTMLElement>('[role=dialog],dialog,[id*=cookie i],[class*=cookie i],[id*=consent i],[class*=consent i],[id*=onetrust i],[aria-label*=cookie i]');
-    for (const b of box) {
-      if (!/cookie|consent|privacy/i.test(b.innerText ?? "")) continue;
-      for (const x of b.querySelectorAll<HTMLElement>("button,[role=button],a")) {
-        const t = (x.innerText || x.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim(), r = x.getBoundingClientRect();
-        if (r.width > 1 && r.height > 1 && /^(reject( all)?( cookies)?|decline( all)?( cookies)?|(use |accept |allow )?(only )?(strictly )?(necessary|essential)( cookies)?( only)?|continue without (accepting|agreeing)|no,? thanks)$/i.test(t)) { x.click(); return t; }
-      }
-    }
-    return null;
-  }).catch(() => null);
-}

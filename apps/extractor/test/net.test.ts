@@ -36,6 +36,6 @@ describe("egress proxy", () => {
     answers = a; await expect(get("https://shop.com.au/x")).rejects.toMatchObject({ kind: "unsafe_url" }); await expect(get("http://shop.com.au/x")).rejects.toMatchObject({ kind: "unsafe_url" });
   });
   it("stops loops, slow pages and oversized pages", async () => {
-    await expect(get("/loop")).rejects.toMatchObject({ kind: "network_error" }); await expect(get("/slow")).rejects.toMatchObject({ kind: "timeout" }); await expect(get("/huge", { maxBytes: 1000 })).rejects.toMatchObject({ kind: "too_large" });
+    await expect(get("/loop")).rejects.toMatchObject({ kind: "navigation_failed" }); await expect(get("/slow")).rejects.toMatchObject({ kind: "timeout" }); await expect(get("/huge", { maxBytes: 1000 })).rejects.toMatchObject({ kind: "too_large" });
   });
 });

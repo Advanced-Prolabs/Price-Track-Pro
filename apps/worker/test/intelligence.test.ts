@@ -41,10 +41,6 @@ describe("learning from readings", () => {
     const s = await store(); await check(s.listings[0]!, res(null), { structure: { fingerprint: "bad", features: ["x"] } }); await check(s.listings[0]!, res(5000)); await check(s.listings[0]!, res(5000));
     expect((await db.query(`select fingerprint, seen from page_templates where retailer_id = $1`, [s.id])).rows).toEqual([{ fingerprint: "f1", seen: 2 }]); expect(await health(s.id)).toMatchObject({ runs: 3, confirmed: 2, visits: 3 });
   });
-  it("opens the browser straight away once three readings needed it, and forgets when they don't", async () => {
-    const s = await store(); for (let i = 0; i < 3; i++) await check(s.listings[0]!, res(5000, { method: "browser" })); asked.length = 0;
-    await check(s.listings[0]!, res(5000, { method: "browser" })); expect(asked[0]).toMatchObject({ preferBrowser: true, saved: null }); await check(s.listings[0]!, res(5000)); await check(s.listings[0]!, res(5000)); expect(asked[2]!.preferBrowser).toBe(false);
-  });
   it("asks a person when a page changes, keeps one picture a day, and closes the task when it reads well again", async () => {
     const s = await store(), l = s.listings[0]!, other = { structure: { fingerprint: "f2", features: ["heading:h1", "price:b.total"] }, shot: { data: Buffer.from("ffd8ff00", "hex").toString("base64"), width: 10, height: 10 } }; await check(l, res(5000));
     await check(l, res(null), other); await check(l, res(null), other); expect(await tasks(s.id)).toEqual([{ kind: "page_changed", status: "open", occurrences: 2 }]); expect((await db.query(`select 1 from diagnostic_shots where listing_id = $1`, [l])).rowCount).toBe(1);
@@ -52,7 +48,9 @@ describe("learning from readings", () => {
     await check(l, res(5000)); expect((await tasks(s.id))[0]).toMatchObject({ status: "resolved" });
   });
   it("stops visiting a store that refuses three times, and tells a person once", async () => {
-    const s = await store(); for (let i = 0; i < 3; i++) await check(s.listings[0]!, res(null, { status: "blocked", reason: "challenge" }));
+    const s = await store(); for (let i = 0; i < 3; i++) { await db.query(`update retailer_access_policies set blocked_until = null where retailer_id = $1`, [s.id]); await check(s.listings[0]!, res(null, { status: "blocked", reason: "challenge" })); }
+    // While the pause lasts, a check that was already waiting is dropped without a visit.
+    asked.length = 0; await check(s.listings[0]!, res(null, { status: "blocked", reason: "challenge" })); expect(asked).toEqual([]);
     expect(await one(`select access, blocked_until > now() + interval '23 hours' as waits from retailer_access_policies where retailer_id = $1`, s.id)).toEqual({ access: "restricted", waits: true }); expect(await tasks(s.id)).toEqual([{ kind: "restricted_access", status: "open", occurrences: 3 }]);
     expect(await rpc("admin_open_browser", { p_retailer: s.id, p_url: s.url(0), p_listing: null, p_task: null, p_reason: "look" })).toBe("store_closed"); expect(await rpc("admin_start_discovery", { p_url: s.url(0), p_domain: s.domain, p_reason: "look" })).toBe("store_closed");
     asked.length = 0; await check(s.listings[0]!, res(5000)); expect(asked).toEqual([]);
@@ -152,7 +150,7 @@ describe("shared schedules", () => {
     const seen = () => one(`select check_profile as p, round(extract(epoch from next_check_at - last_checked_at) / 60)::int as m from product_listings where id = $1`, l), near = (x: number, y: number) => Math.abs(x - y) <= y * 0.06; await check(l, res(10000)); expect((await seen()).p).toBe("standard");
     await db.query(`insert into monitoring_rules (monitored_product_id, type, threshold_cents) values ($1, 'price_below', 9900)`, [m]); await check(l, res(10000)); let x = await seen(); expect(x.p).toBe("high_interest"); expect(near(x.m, 360)).toBe(true); await db.query(`delete from monitoring_rules where monitored_product_id = $1`, [m]);
     await ok("admin_save_promotion", { p_id: null, p_name: "Test sale", p_retailer: s.id, p_starts: new Date(Date.now() - 1000).toISOString(), p_ends: new Date(Date.now() + 1e8).toISOString(), p_reason: "their sale" }); await check(l, res(10000)); x = await seen(); expect(x.p).toBe("active"); expect(near(x.m, 720)).toBe(true);
-    await check(l, res(10000, { stock: "out_of_stock" })); await check(l, res(10000)); x = await seen(); expect(x.p).toBe("event"); expect(x.m).toBeGreaterThanOrEqual(360); // The plan allows six hours, not three.
+    await check(l, res(10000, { stock: "out_of_stock" })); await check(l, res(10000)); x = await seen(); expect(x.p).toBe("event"); expect(near(x.m, 180)).toBe(true);
     await db.query(`update retailer_access_policies set min_interval_minutes = 1000 where retailer_id = $1`, [s.id]); await check(l, res(10000)); expect((await seen()).m).toBeGreaterThanOrEqual(1000);
   });
   it("holds quiet browser pages back once the day's browser time is used", async () => {

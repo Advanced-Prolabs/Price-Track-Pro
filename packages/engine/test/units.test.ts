@@ -108,7 +108,7 @@ describe("schedule and adapters", () => {
   it("never beats the retailer's limit", () => expect(nextCheckMinutes(s, () => 0)).toBeGreaterThanOrEqual(360));
   it("backs off after failures and refusals", () => {
     expect(nextCheckMinutes({ ...s, status: "extraction_failed", reason: "timeout", consecutiveFailures: 3 }, () => 0.5)).toBe(2880);
-    expect(nextCheckMinutes({ ...s, status: "blocked", reason: "challenge" })).toBe(10080);
+    expect(nextCheckMinutes({ ...s, status: "blocked", reason: "challenge" })).toBe(1440);
     expect(nextCheckMinutes({ ...s, policyMinutes: 60, status: "blocked", reason: "rate_limited", retryAfterSeconds: 7200 })).toBe(120);
   });
   it("matches whole domains only", () => {

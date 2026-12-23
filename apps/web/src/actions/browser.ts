@@ -25,7 +25,8 @@ const REVIEW: Record<string, string> = { start: "This is now yours.", resolve: "
 export async function reviewTask(_: FormState, f: FormData) { const a = s(f, "action"); return run("admin_review_task", { p_id: id(f), p_action: a, ...why(f) }, REVIEW[a] ?? "Saved."); }
 export async function recordPrice(_: FormState, f: FormData): Promise<FormState> {
   const p_cents = cents(f.get("price")); if (!p_cents) return { message: "Enter a price in dollars, such as 199 or 199.95." };
-  return run("admin_record_price", { p_listing: id(f, "listing"), p_cents, p_stock: s(f, "stock") || null, ...why(f) }, "Price sent to the tracker. It appears within a minute.");
+  const p_seen_at = sydneyToIso(s(f, "seen_at")); if (!p_seen_at) return { message: adminError("bad_time") };
+  return run("admin_record_observation", { p_listing: id(f, "listing"), p_cents, p_stock: s(f, "stock") || null, p_seen_at, p_via: s(f, "via"), p_reference: s(f, "reference"), p_same_product: f.get("same") === "on", ...why(f) }, "Price sent to the tracker. It appears within a minute.");
 }
 
 // The visible browser

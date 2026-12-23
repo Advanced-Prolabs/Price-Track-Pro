@@ -3,6 +3,7 @@ import http from "node:http";
 import pg from "pg";
 import { emptyResult } from "@ptp/engine";
 import { runJob, type Extraction, type Extractor, type Job } from "./jobs";
+import type { Downloader } from "./sources";
 import type { Replayer } from "./intelligence";
 import { relayOperator, type OperatorBrowser } from "./operator";
 import { dispatch, providersFromEnv } from "./notify";
@@ -29,6 +30,8 @@ async function reader<T>(path: string, body: object | null, timeout = 110_000): 
   return (await r.json()) as T;
 }
 const replay: Replayer = (q) => reader("/v1/replay", q);
+/** Only settings whose names start with SOURCE_ can be used, so a data source can never be pointed at another secret. */
+const download: Downloader = async ({ secret, ...q }) => { const value = secret ? process.env[`SOURCE_${secret}`] : null; if (secret && !value) throw new Error(`the setting SOURCE_${secret} is missing on the tracker`); return reader("/v1/download", { ...q, secret: value }, 120_000); };
 const operator: OperatorBrowser = { open: (q) => reader("/v1/session/open", q, 75_000), act: (q) => reader("/v1/session/act", q, 60_000), close: async (id) => { await reader("/v1/session/close", { id }, 15_000); } };
 const extract: Extractor = async (req) => {
   try { return await reader<Extraction>("/v1/extract", req); } catch (e) { log("warn", "extractor unavailable", { error: (e as Error).message }); return { result: emptyResult(req.url, "extraction_failed", "server_error", { notes: ["extraction service unavailable"] }), httpStatus: null, retryAfterSeconds: null }; }
@@ -42,7 +45,7 @@ async function slot() {
     if (!job) { await pause(1000 + Math.random() * 500); continue; }
     running++;
     const t = Date.now();
-    try { await runJob(db, job, extract, undefined, replay); log("info", "job finished", { job: job.id, kind: job.kind, ms: Date.now() - t }); } catch (e) { log("error", "job failed", { job: job.id, error: (e as Error).message }); } finally { running--; done++; }
+    try { await runJob(db, job, extract, undefined, replay, download); log("info", "job finished", { job: job.id, kind: job.kind, ms: Date.now() - t }); } catch (e) { log("error", "job failed", { job: job.id, error: (e as Error).message }); } finally { running--; done++; }
   }
 }
 /** Repeats a task without overlapping itself. One worker at a time holds the named lock. */

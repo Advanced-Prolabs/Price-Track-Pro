@@ -7,7 +7,7 @@ export interface Profile { id: string; display_name: string | null; timezone: st
 export interface Listing {
   id: string; url: string; variant_label: string | null; title: string | null; product_id: string | null; match_status: string; match_confidence: number; match_basis: string | null; current_cents: number | null; previous_cents: number | null;
   original_cents: number | null; discount_pct: number | null; low_cents: number | null; low_at: string | null; high_cents: number | null; stock: string; last_confirmed_at: string | null; last_checked_at: string | null; first_confirmed_at: string | null;
-  last_status: string | null; last_reason: string | null; next_check_at: string | null; price_changed_at: string | null; retailer: { id: string; name: string } | null;
+  last_status: string | null; last_reason: string | null; next_check_at: string | null; monitoring_state?: string; price_changed_at: string | null; retailer: { id: string; name: string } | null;
 }
 export interface Rule {
   id: string; type: string; scope: string; listing_id: string | null; threshold_cents: number | null; threshold_pct: number | null; baseline: string; channels: string[]; cooldown_hours: number; status: "active" | "paused" | "suspended";

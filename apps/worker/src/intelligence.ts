@@ -1,13 +1,15 @@
 import type pg from "pg";
 import {
   emptyIdentity, emptyResult, isRetryable, matchTemplate, parseConfig, reviewKind,
-  type Check, type ExtractionResult, type FailureReason, type ObservationStatus, type PageStructure, type PageTest, type Proposal, type StockStatus,
+  type Check, type ExtractionResult, type FailureReason, type ObservationStatus, type PageStructure, type PageTest, type Proposal, type PublicData, type SourceMethod, type StockStatus,
 } from "@ptp/engine";
 import { inTx, policyFor, retryOrBury, type Extraction, type Extractor, type Job } from "./jobs";
 import { recordReading } from "./record";
+import { countSources, type Attempt } from "./sources";
 
 /** What the price reader noticed about the page, besides the price. */
 export interface Insight {
+  crawlDelay?: number | null; channel?: SourceMethod | null; attempts?: Attempt[]; publicData?: PublicData | null;
   structure: PageStructure | null; readiness: { outcome: string; ms: number; signals: string[] } | null; browserMs: number; requests: number; bytes: number;
   shot: { data: string; width: number; height: number } | null; snapshot: string | null; proposal: Proposal | null; test: PageTest | null;
 }
@@ -18,10 +20,10 @@ type Db = pg.Pool | pg.PoolClient;
 const LISTING_KINDS = ["ambiguous_price", "product_mismatch", "page_changed", "failed_extraction"];
 const REFUSALS: (FailureReason | null)[] = ["challenge", "access_denied", "rate_limited"];
 
-/** The approved way to read a store, and whether its pages have needed a browser lately. */
-export async function knowledgeOf(db: Db, retailerId: string): Promise<{ saved: SavedConfig | null; preferBrowser: boolean }> {
-  const k = (await db.query(`select v.config, v.revision, ra.prefer_browser_until > now() as browser from retailer_adapters ra left join retailer_adapter_versions v on v.id = ra.active_version_id and v.status = 'active' where ra.retailer_id = $1`, [retailerId])).rows[0];
-  return { saved: k?.config ? { config: k.config, revision: k.revision, approved: true } : null, preferBrowser: k?.browser === true };
+/** The approved way to read a store. */
+export async function knowledgeOf(db: Db, retailerId: string): Promise<{ saved: SavedConfig | null }> {
+  const k = (await db.query(`select v.config, v.revision from retailer_adapters ra left join retailer_adapter_versions v on v.id = ra.active_version_id and v.status = 'active' where ra.retailer_id = $1`, [retailerId])).rows[0];
+  return { saved: k?.config ? { config: k.config, revision: k.revision, approved: true } : null };
 }
 
 /** The store said no. All its pages wait, a person is told, and after three refusals in a row checks stop until someone decides. */
@@ -36,10 +38,10 @@ export async function refused(tx: Db, retailerId: string, reason: FailureReason 
   await tx.query(`select private.raise_task('restricted_access', $1, $2, null, null, null, $3, $4, $5)`, [`store:${retailerId}`, retailerId, url, reason, JSON.stringify({ refusals: n })]);
 }
 
-interface Seen { jobId: string; retailerId: string; listingId: string | null; x: Extraction; status: ObservationStatus; checks: Check[] }
+interface Seen { jobId: string; retailerId: string; listingId: string | null; x: Extraction; status: ObservationStatus; checks: Check[]; /** False when a feed or a provider gave the price and the store was left alone. */ visited?: boolean }
 /** Adds one visit to the totals. A discovery or a test counts as a visit, but not as a price reading. */
-async function countVisit(tx: Db, retailerId: string, x: Extraction, c: Partial<Record<"runs" | "confirmed" | "misses" | "identity" | "currency" | "structure" | "restricted" | "failed" | "confidence", number>> = {}) {
-  const i = x.insight, v = [c.runs, c.confirmed, c.misses, c.identity, c.currency, c.structure, c.restricted, c.failed, 1, i && i.browserMs > 0 ? 1 : 0, Math.round(x.result.durationMs), Math.round(i?.browserMs ?? 0), Math.round(i?.bytes ?? 0), c.confidence].map((n) => n ?? 0);
+async function countVisit(tx: Db, retailerId: string, x: Extraction, c: { visited?: boolean } & Partial<Record<"runs" | "confirmed" | "misses" | "identity" | "currency" | "structure" | "restricted" | "failed" | "confidence", number>> = {}) {
+  const i = x.insight, v = [c.runs, c.confirmed, c.misses, c.identity, c.currency, c.structure, c.restricted, c.failed, +(c.visited !== false), i && i.browserMs > 0 ? 1 : 0, Math.round(x.result.durationMs), Math.round(i?.browserMs ?? 0), Math.round(i?.bytes ?? 0), c.confidence].map((n) => n ?? 0);
   const cols = "runs, confirmed, selector_misses, identity_mismatches, currency_mismatches, structure_changes, restrictions, failures, visits, browser_visits, total_ms, browser_ms, bytes, total_confidence";
   await tx.query(`insert into adapter_health_daily as h (retailer_id, day, ${cols}) values ($1, (now() at time zone 'Australia/Sydney')::date, ${v.map((_, k) => `$${k + 2}`).join(",")})
     on conflict (retailer_id, day) do update set ${cols.split(", ").map((k) => `${k} = h.${k} + excluded.${k}`).join(", ")}`, [retailerId, ...v]);
@@ -56,9 +58,14 @@ export async function learn(tx: Db, o: Seen): Promise<void> {
   const changed = !!s && r.reason !== "not_a_product_page" && matchTemplate(s, known).changed;
   if (s && confirmed) await tx.query(`insert into page_templates as t (retailer_id, fingerprint, features) select $1, $2, $3 where (select count(*) from page_templates where retailer_id = $1) < 40 or exists (select 1 from page_templates where retailer_id = $1 and fingerprint = $2)
     on conflict (retailer_id, fingerprint) do update set seen = t.seen + 1, last_seen_at = now()`, [retailerId, s.fingerprint, s.features]);
-  await countVisit(tx, retailerId, x, o.status === "product_unavailable" ? {} : {
-    runs: 1, confirmed: +confirmed, misses: +miss, identity: +bad("same_product"), currency: +(bad("same_currency") || bad("currency_known")), structure: +changed, restricted: +(o.status === "blocked"), failed: +(o.status === "extraction_failed"), confidence: r.confidence.score });
+  await countVisit(tx, retailerId, x, o.status === "product_unavailable" ? { visited: o.visited } : {
+    visited: o.visited,    runs: 1, confirmed: +confirmed, misses: +miss, identity: +bad("same_product"), currency: +(bad("same_currency") || bad("currency_known")), structure: +changed, restricted: +(o.status === "blocked"), failed: +(o.status === "extraction_failed"), confidence: r.confidence.score });
 
+  if (o.visited === false) {
+    if (confirmed) await tx.query(`update review_tasks set status = 'resolved', resolved_at = now(), resolution = 'Another permitted source gave the price' where status = 'open' and listing_id = $1 and kind = any ($2)`, [o.listingId, LISTING_KINDS]);
+    else await reviewIfNeeded(tx, o, false);
+    return;
+  }
   if (confirmed) {
     // Three confirmed readings in a row that needed the browser: open it straight away for a week, then look again.
     if (r.method === "browser") await tx.query(`update retailer_adapters set refusals = 0, browser_needed = case when browser_needed >= 2 then 0 else browser_needed + 1 end, prefer_browser_until = case when browser_needed >= 2 and coalesce(prefer_browser_until, '-infinity') < now() then now() + interval '7 days' else prefer_browser_until end where retailer_id = $1`, [retailerId]);
@@ -160,12 +167,15 @@ export async function runAdapterTest(db: pg.Pool, job: Job, extract: Extractor, 
 
 /** A price a person saw at the store. It is recorded as theirs, and passes the same checks as any other reading. */
 export async function runHumanPrice(db: pg.Pool, job: Job, now: () => Date): Promise<void> {
-  const p = job.payload as { cents: number; stock?: StockStatus; by?: string; why?: string };
+  const p = job.payload as { cents: number; stock?: StockStatus; by?: string; why?: string; seen_at?: string; via?: string; reference?: string | null };
   await inTx(db, async (tx) => {
-    const l = (await tx.query(`select url, variant_key, identity, retailer_id from product_listings where id = $1`, [job.listing_id])).rows[0];
+    const l = (await tx.query(`select url, variant_key, identity, retailer_id, last_checked_at from product_listings where id = $1`, [job.listing_id])).rows[0];
+    // The time it was seen counts, unless a later check has already been recorded.
+    const at = p.seen_at ? new Date(p.seen_at) : now(), seen = l.last_checked_at && at < l.last_checked_at ? now() : at;
     const result = emptyResult(l.url, "confirmed", null, { amountCents: p.cents, currency: "AUD", stock: p.stock ?? "unknown", method: "human", variantKey: l.variant_key || null, adapterId: "human", adapterVersion: "1", product: { ...emptyIdentity(), ...l.identity },
       confidence: { score: 95, signals: [{ source: "human", points: 95 }], agreement: 0, penalties: [] }, candidates: [{ amountCents: p.cents, currency: "AUD", kind: "current", source: "human", evidence: "entered by an administrator" }], notes: [`a person entered this price: ${p.why ?? ""}`.slice(0, 300)] });
-    const rec = await recordReading(tx, { listingId: job.listing_id!, jobId: job.id, result, now: now(), by: p.by ?? null });
+    const rec = await recordReading(tx, { listingId: job.listing_id!, jobId: job.id, result, now: seen, by: p.by ?? null, channel: "human", provenance: { via: p.via ?? "store_website", seen_at: p.seen_at ?? seen.toISOString(), reference: p.reference ?? null, note: p.why ?? null } });
+    await countSources(tx, l.retailer_id, { result, httpStatus: null, retryAfterSeconds: null, insight: { structure: null, readiness: null, browserMs: 0, requests: 0, bytes: 0, shot: null, snapshot: null, proposal: null, test: null, attempts: [{ method: "human", ok: rec.assessment.status === "confirmed", reason: null, cents: p.cents, confidence: 95, ms: 0, agreed: null }] } });
     if (rec.assessment.status === "confirmed") await tx.query(`update review_tasks set status = 'resolved', resolved_at = now(), resolved_by = $3, resolution = 'A person entered the price' where listing_id = $1 and kind = any ($2) and status in ('open', 'in_progress')`, [job.listing_id, LISTING_KINDS, p.by ?? null]);
     await end(tx, job, "succeeded", { result: rec.assessment.status, retailerId: l.retailer_id });
   });
