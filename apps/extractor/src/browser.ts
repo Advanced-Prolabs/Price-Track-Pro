@@ -2,13 +2,14 @@ import { chromium, type Browser, type BrowserContext, type Page } from "playwrig
 import { spawn, type ChildProcess } from "node:child_process";
 import type { AdapterConfig, PageSnapshot, RenderedPrice } from "@ptp/engine";
 import { DEFAULT_CONFIG } from "@ptp/engine";
-import { FetchError } from "./fetch";
-import { declineConsent, waitForProduct, type Readiness } from "./ready";
+import { failureOf, FetchError } from "./fetch";
+import { acceptCookies, consentWall, lookAround, type CookieJar } from "./cookies";
+import { waitForProduct, type Readiness } from "./ready";
 import { treeUsage } from "./usage";
 
-export interface RenderOptions { proxy: string; userAgent: string; timeoutMs?: number; allowNavigation: (url: string) => Promise<boolean>; config?: AdapterConfig; shot?: (p: PageSnapshot) => boolean }
+export interface RenderOptions { proxy: string; userAgent: string; timeoutMs?: number; allowNavigation: (url: string) => Promise<boolean>; config?: AdapterConfig; shot?: (p: PageSnapshot) => boolean; jar?: CookieJar; /** Another try after a page that didn't finish: allow it more time. */ patient?: boolean }
 export interface Shot { data: string; width: number; height: number }
-export interface Rendered { page: PageSnapshot; readiness: Readiness | null; browserMs: number; requests: number; bytes: number; shot: Shot | null }
+export interface Rendered { page: PageSnapshot; readiness: Readiness | null; browserMs: number; requests: number; bytes: number; shot: Shot | null; /** A cookie notice still covers the page. */ consentWall: boolean; /** The page is built by its own scripts. */ scripted: boolean }
 export interface PoolOptions { max?: number; recycleAfter?: number; sandbox?: boolean; maxMb?: number; /** For tests with a made-up certificate. No setting reaches this. */ extraArgs?: string[] }
 
 export const VIEW = { width: 1366, height: 900 };
@@ -99,18 +100,26 @@ export class BrowserPool {
     const ctx = await this.get().then((b) => this.newContext(b, o)).catch((e) => { throw (e as { crash?: boolean }).crash ? e : crashed("browser stopped"); });
     let hard: NodeJS.Timeout | undefined;
     try {
+      await o.jar?.fill(ctx, url);
       const page = await ctx.newPage(), watch = watchPage(page, o.allowNavigation, cfg.block);
       const work = (async (): Promise<Rendered> => {
         await watch.ready; await guardRedirects(page, o.allowNavigation, watch);
         const res = await page.goto(url, { waitUntil: "domcontentloaded", timeout }).catch((e: Error) => {
           if (watch.refused()) throw new FetchError("unsafe_url", "redirect was not allowed");
-          throw new FetchError(/timeout/i.test(e.message) ? "timeout" : "network_error", e.message.split("\n")[0]!.slice(0, 200));
+          throw new FetchError(/timeout/i.test(e.message) ? "timeout" : failureOf(e.message), e.message.split("\n")[0]!.slice(0, 200));
         });
         const status = res?.status() ?? 0;
         let readiness: Readiness | null = null;
-        if (status < 400) { await declineConsent(page); readiness = await waitForProduct(page, cfg.ready, watch.open); }
+        if (status < 400) {
+          // A banner can come late, and some shops show no price before it is answered. So it is looked for until the page is ready.
+          let answered = await acceptCookies(page), looking = true;
+          const banner = (async () => { for (let i = 0; looking && !answered && i < 25; i++) { await page.waitForTimeout(400); answered = await acceptCookies(page); } })().catch(() => {});
+          await lookAround(page); readiness = await waitForProduct(page, o.patient ? { ...cfg.ready, timeoutMs: Math.min(cfg.ready.timeoutMs * 2, 40_000) } : cfg.ready, watch.open); looking = false; await banner;
+        }
+        const wall = status < 400 && !!readiness && readiness.outcome !== "ready" && (await consentWall(page)), scripted = status < 400 && (await page.evaluate(() => document.scripts.length > 0 && (document.body?.innerText ?? "").trim().length < 400).catch(() => false));
         const snapshot = await capture(page, url, status, res?.headers() ?? {}, watch);
-        return { page: snapshot, readiness, browserMs: Date.now() - started, requests: watch.count(), bytes: watch.bytes(), shot: o.shot?.(snapshot) ? await takeShot(page) : null };
+        if (status < 400) await o.jar?.keep(ctx, url);
+        return { page: snapshot, readiness, browserMs: Date.now() - started, requests: watch.count(), bytes: watch.bytes(), shot: o.shot?.(snapshot) ? await takeShot(page) : null, consentWall: wall, scripted };
       })();
       const crash = new Promise<never>((_, rej) => page.on("crash", () => rej(crashed("the page crashed the browser"))));
       const guard = new Promise<never>((_, rej) => { hard = setTimeout(() => rej(new FetchError("timeout", "page never settled")), timeout + 30_000); });

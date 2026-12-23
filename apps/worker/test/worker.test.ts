@@ -8,12 +8,12 @@ import { dispatch, SendError, toEmail, toSms, type Message } from "../src/notify
 import { quietUntil } from "../src/record";
 
 afterAll(() => db.end());
-const drill = { ...emptyIdentity(), name: "Makita DHP486Z Drill", brand: "Makita", model: "DHP486Z" };
+const drill = { ...emptyIdentity(), name: "Makita DHP484T Drill", brand: "Makita", model: "DHP484T" };
 const reading = (cents: number | null, x: Partial<ExtractionResult> = {}): ExtractionResult => emptyResult("https://www.jbhifi.com.au/products/d", cents === null ? "extraction_failed" : "confirmed", cents === null ? "no_price" : null,
   { amountCents: cents, currency: cents === null ? null : "AUD", product: drill, stock: "in_stock", method: "static", confidence: { score: 60, signals: [], agreement: 15, penalties: [] }, ...x });
 const say = (r: ExtractionResult, retry: number | null = null): Extractor => async (q) => ({ result: { ...r, url: q.url }, httpStatus: 200, retryAfterSeconds: retry });
 const job = async (listingId: string, x: Partial<Job> = {}) => (await db.query(`insert into monitoring_jobs (kind, listing_id, status, attempts, max_attempts) values ('monitor', $1, 'running', $2, $3) returning *`, [listingId, x.attempts ?? 1, x.max_attempts ?? 4])).rows[0] as Job;
-const check = async (listingId: string, r: ExtractionResult, retry: number | null = null) => { const j = await job(listingId); await runJob(db, j, say(r, retry)); return j; };
+const check = async (listingId: string, r: ExtractionResult, retry: number | null = null) => { const j = await job(listingId, { attempts: 4 }); await runJob(db, j, say(r, retry)); return j; };
 const one = async (sql: string, ...v: unknown[]) => (await db.query(sql, v)).rows[0];
 const count = async (sql: string, ...v: unknown[]) => (await db.query(sql, v)).rowCount;
 const rule = (m: string, type: string, x: Record<string, unknown> = {}) => { const o: Record<string, unknown> = { monitored_product_id: m, type, cooldown_hours: 0, ...x }, k = Object.keys(o); return one(`insert into monitoring_rules (${k.join(",")}) values (${k.map((_, i) => `$${i + 1}`).join(",")}) returning id`, ...Object.values(o)); };
@@ -48,6 +48,71 @@ describe("recording prices", () => {
     const l = await makeListing({ cents: null }); await check(l.listingId, reading(100000, { status: "unverified" })); await check(l.listingId, reading(null));
     expect(await count(`select 1 from price_history_aggregates where listing_id = $1`, l.listingId)).toBe(0); expect((await one(`select current_cents, consecutive_failures from product_listings where id = $1`, l.listingId))).toEqual({ current_cents: null, consecutive_failures: 1 });
     expect(await count(`select 1 from extraction_diagnostics where listing_id = $1`, l.listingId)).toBe(2);
+  });
+});
+
+describe("checking every five minutes", () => {
+  it("plans the next check five minutes on, and writes an unchanged price once", async () => {
+    const u = await makeUser({ plan: "basic" }), l = await makeListing({ cents: null }); await watch(u.id, [l.listingId], null, 5);
+    for (let i = 0; i < 4; i++) await check(l.listingId, reading(100000));
+    expect(await one(`select round(extract(epoch from next_check_at - last_checked_at) / 60)::int as mins, last_confirmed_at = last_checked_at as fresh from product_listings where id = $1`, l.listingId)).toEqual({ mins: 5, fresh: true });
+    expect(await count(`select 1 from price_observations where listing_id = $1`, l.listingId)).toBe(1);
+    await check(l.listingId, reading(95000)); await check(l.listingId, reading(95000, { stock: "out_of_stock" })); expect(await count(`select 1 from price_observations where listing_id = $1`, l.listingId)).toBe(3);
+    await db.query(`update price_observations set observed_at = observed_at - interval '7 hours' where listing_id = $1`, [l.listingId]); await check(l.listingId, reading(95000, { stock: "out_of_stock" })); expect(await count(`select 1 from price_observations where listing_id = $1`, l.listingId)).toBe(4);
+  });
+  it("records a job once, even when nothing new was written", async () => {
+    const l = await makeListing({ cents: null }); await check(l.listingId, reading(100000)); const j = await check(l.listingId, reading(100000)); await runJob(db, j, say(reading(97000)));
+    expect((await one(`select current_cents from product_listings where id = $1`, l.listingId)).current_cents).toBe(100000);
+  });
+  it("still tells a customer whose new alert already holds", async () => {
+    const u = await makeUser({ plan: "pro" }), l = await makeListing({ cents: null }), m = await watch(u.id, [l.listingId]); await check(l.listingId, reading(100000)); await rule(m, "price_below", { threshold_cents: 110000 });
+    await check(l.listingId, reading(100000)); await check(l.listingId, reading(100000)); expect(await count(`select 1 from alerts where user_id = $1`, u.id)).toBe(1);
+  });
+  it("keeps a longer wait that the store publishes", async () => {
+    const l = await makeListing({ cents: null }), j = await job(l.listingId); await runJob(db, j, async (q) => ({ ...(await say(reading(100000))(q)), insight: { crawlDelay: 45, structure: null, readiness: null, browserMs: 0, requests: 1, bytes: 1, shot: null, snapshot: null, proposal: null, test: null } as never }));
+    const d = async () => (await one(`select min_delay_seconds as s from retailer_access_policies where retailer_id = $1`, l.retailerId)).s; expect(await d()).toBe(45); await db.query(`update retailer_access_policies set min_delay_seconds = 10 where retailer_id = $1`, [l.retailerId]);
+  });
+});
+
+describe("tracking any link", () => {
+  const track = async (u: { client: { rpc: (f: string, a: object) => PromiseLike<{ data: unknown; error: { message: string } | null }> } }, url: string, ex: Extractor, monitored: string | null = null) => {
+    const { data, error } = await u.client.rpc("track_link", { p_url: url, p_variant: "", p_monitored: monitored }); if (error) throw new Error(error.message);
+    const j = (await db.query(`update monitoring_jobs set status = 'running', attempts = 2 where preview_id = $1 returning *`, [data])).rows[0]; await runJob(db, j, ex); return one(`select * from url_previews where id = $1`, data);
+  };
+  const site = () => `shop${Math.random().toString(36).slice(2, 9)}.com`;
+  const state = (m: string) => one(`select mp.name, l.current_cents, l.last_status, l.last_reason, r.name as store, l.next_check_at < now() + interval '6 minutes' as soon from monitored_products mp join monitored_listings ml on ml.monitored_product_id = mp.id join product_listings l on l.id = ml.listing_id join retailers r on r.id = l.retailer_id where mp.id = $1`, m);
+  it("follows a page at a store nobody has added, with no second step", async () => {
+    const u = await makeUser({ trial: true }), s = site(), v = await track(u, `https://www.${s}/p/hammer-drill?utm_source=x`, say(reading(24900))); expect(v.status).toBe("accepted"); expect(v.result.tracked).toBe(v.monitored_id);
+    expect(await state(v.monitored_id)).toEqual({ name: "Makita DHP484T Drill", current_cents: 24900, last_status: "confirmed", last_reason: null, store: s, soon: true });
+    const again = await track(u, `https://www.${s}/p/hammer-drill`, say(reading(24900))); expect(again.monitored_id).toBe(v.monitored_id); expect(await count(`select 1 from monitored_products where user_id = $1`, u.id)).toBe(1);
+  });
+  it("compares the page data with the browser on the first look", async () => {
+    const asked: unknown[] = [], ex: Extractor = async (q) => { asked.push([q.order, q.compare]); return say(reading(24900))(q); }; const u = await makeUser({ trial: true }), v = await track(u, `https://${site()}/p/a`, ex);
+    const l = (await one(`select listing_id from monitored_listings where monitored_product_id = $1`, v.monitored_id)).listing_id; await runJob(db, await job(l), ex); expect(asked).toEqual([[["page", "browser"], true], [["page", "browser"], true]]);
+  });
+  it("keeps a page it can't read yet, and says why", async () => {
+    const u = await makeUser({ plan: "pro" });
+    const none = await track(u, `https://${site()}/p/red-desk-lamp.html`, say(reading(null, { product: emptyIdentity() }))); expect(await state(none.monitored_id)).toMatchObject({ name: "Red desk lamp", current_cents: null, last_status: "extraction_failed", last_reason: "no_price", soon: true });
+    const refused = await track(u, `https://${site()}/p/kettle`, say(reading(null, { product: emptyIdentity(), status: "blocked", reason: "challenge" }))); expect(await state(refused.monitored_id)).toMatchObject({ current_cents: null, last_status: "blocked", last_reason: "challenge", soon: false });
+    expect(refused.result).toMatchObject({ reason: "challenge", tracked: refused.monitored_id });
+  });
+  it("shows a store that is switched off without visiting it", async () => {
+    const u = await makeUser({ plan: "pro" }), l = await makeListing(); await db.query(`update retailer_access_policies set access = 'restricted' where retailer_id = $1`, [l.retailerId]);
+    try {
+      const d = (await one(`select domain from retailer_domains where retailer_id = $1`, l.retailerId)).domain; let visits = 0; const v = await track(u, `https://www.${d}/p/new-${Date.now()}`, async (q) => { visits++; return say(reading(1))(q); });
+      expect(visits).toBe(0); expect(await state(v.monitored_id)).toMatchObject({ current_cents: null, last_status: "blocked", last_reason: "policy_restricted" });
+    } finally { await db.query(`update retailer_access_policies set access = 'unreviewed' where retailer_id = $1`, [l.retailerId]); }
+  });
+  it("asks for an option, and doesn't follow a wrong link", async () => {
+    const u = await makeUser({ plan: "pro" }); for (const why of ["variant_required", "not_found", "not_a_product_page"] as const) { const v = await track(u, `https://${site()}/p/x`, say(reading(null, { reason: why }))); expect(v).toMatchObject({ status: "failed", monitored_id: null }); expect(v.result.reason).toBe(why); }
+    expect(await count(`select 1 from monitored_products where user_id = $1`, u.id)).toBe(0);
+  });
+  it("keeps to the plan, to its owner, and adds a second store to the same product", async () => {
+    const u = await makeUser({ trial: true }), other = await makeUser({ trial: true }), first = await track(u, `https://${site()}/p/a`, say(reading(24900)));
+    await track(u, `https://${site()}/p/a`, say(reading(25900)), first.monitored_id); expect(await count(`select 1 from monitored_listings where monitored_product_id = $1`, first.monitored_id)).toBe(2);
+    await expect(track(other, `https://${site()}/p/a`, say(reading(1)), first.monitored_id)).rejects.toThrow("not_found"); await expect(track(other, "javascript:alert(1)", say(reading(1)))).rejects.toThrow("bad_url");
+    for (let i = 0; i < 4; i++) await track(u, `https://${site()}/p/a`, say(reading(100 * (i + 5)))); await expect(track(u, `https://${site()}/p/a`, say(reading(1)))).rejects.toThrow("limit_products");
+    expect((await (await makeUser()).client.rpc("track_link", { p_url: "https://a.com/b" })).error?.message).toBe("no_active_plan");
   });
 });
 

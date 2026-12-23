@@ -28,7 +28,13 @@ customer ─ website (Vercel) ─ Supabase (accounts, data, rules, job queue)
 
 **The visible browser can look, not act.** It can scroll, click, go back and point at a price. It can't type, sign in, buy or open another site, and it closes when a store asks for a human check. It follows robots.txt and the store's spacing.
 
-**Checks follow need.** Each page is standard (24 hours), active (12), high interest (6) or event (3, for two days after a big change or a return to stock). A store's own limit and the customers' plans always win. When the daily browser minutes are used up, quiet pages wait. The first try uses no browser where a store's approved rules say that is enough.
+**Any product link can be tracked, every 5 minutes.** One paste is one step: `track_link` queues a first look, and `private.follow_link` adds the page to the customer's list whatever that look finds. `monitoring_state` is the only source for what customers read: monitoring, verification pending, unavailable, gone, failing or late. A page counts as monitored only after a confirmed price. A store's own crawl delay and limit still win, one check serves every customer, and an unchanged price is stored every six hours.
+
+**The cheapest permitted source that is right.** `planSources` orders the store's feed, page data, public product data and the browser. A cheap source is trusted for 24 hours after it agreed with the browser, and set aside for seven days after a disagreement. Success, time, confidence and cost are counted for each source and store. Feeds and data providers are set up in the admin area with a written reason why we may use them. Their keys are tracker settings named `SOURCE_<NAME>`, never database values.
+
+**Every failure has a type and a plan.** `failure.ts` has 16 types. Technical ones are retried after growing waits, with another permitted method where one exists. A refusal, sign-in, human check or robots rule stops visits at once, raises a task and tells administrators. It is never retried under another name or address. A person can then record a price they saw, with where and when, which never switches visits back on.
+
+**The browser behaves, but doesn't pretend.** It scrolls, moves the mouse, opens details and accepts an ordinary cookie notice so that lazy pages load. A store's cookies stay in memory for a day at most, never for a customer. It always sends our own bot name.
 
 **Stores that change are noticed.** Page structure is stored as a fingerprint. Repeated failures at a store that used to work raise a task, start a new study of its pages and leave the old rules in place until a new version is approved.
 
@@ -44,7 +50,7 @@ customer ─ website (Vercel) ─ Supabase (accounts, data, rules, job queue)
 - The `owner` plan has no limits and belongs to anyone with the super administrator role, and to accounts an administrator exempts from needing a plan. It can't be sold, granted or edited. Store rules and spacing between requests still apply.
 - `app_logs` strips email addresses, long numbers, query strings and keys before saving, keeps at most 100 rows a minute, and clears after 90 days.
 
-- Every browser visit starts empty and is thrown away. No cookies, passwords or sessions are stored, for stores or for customers. Pictures of failed readings are deleted after 14 days, and those of a visible session an hour after it ends. Up to 10 page copies per store that a person has confirmed are kept, to test new rules against.
+- Every browser visit is thrown away. A store's own first-party cookies are kept in the extractor's memory for up to a day and are never written to disk or the database. No passwords or signed-in sessions are kept, for stores or for customers. Pictures of failed readings are deleted after 14 days, and those of a visible session an hour after it ends. Up to 10 page copies per store that a person has confirmed are kept, to test new rules against.
 - Redirects are checked before the browser follows them, so a store page can't lead it to another site or an internal address.
 
 ## Limits today

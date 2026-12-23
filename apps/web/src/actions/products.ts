@@ -7,27 +7,21 @@ import { friendly, RULE_TYPES } from "@/lib/format";
 import { requireUser } from "@/lib/session";
 
 const id = z.uuid();
-export async function requestPreview(url: string, variant = ""): Promise<{ id?: string; message?: string }> {
-  const { db } = await requireUser();
-  const clean = url.trim();
-  const { data, error } = await db.rpc("request_preview", { p_url: /^https?:\/\//i.test(clean) ? clean : `https://${clean}`, p_variant: variant.slice(0, 300) });
+/** Tracks the page at once. The first look then says what was found. */
+export async function trackLink(url: string, variant = "", monitored?: string): Promise<{ id?: string; message?: string }> {
+  const { db } = await requireUser(), clean = url.trim();
+  const { data, error } = await db.rpc("track_link", { p_url: /^https?:\/\//i.test(clean) ? clean : `https://${clean}`, p_variant: variant.slice(0, 300), p_monitored: id.safeParse(monitored).success ? monitored : null });
   return error ? { message: friendly(error.message) } : { id: data as string };
 }
-export async function confirmPreview(_: FormState, f: FormData): Promise<FormState> {
-  const { db } = await requireUser();
-  const p = z.object({ preview: id, monitored: z.union([id, z.literal("")]), name: z.string().trim().max(200), interval: z.coerce.number().int().min(15).max(43200) }).safeParse({ preview: f.get("preview"), monitored: f.get("monitored") ?? "", name: f.get("name") ?? "", interval: f.get("interval") ?? 1440 });
-  if (!p.success) return { message: "Check the form and try again." };
-  const { data, error } = await db.rpc("confirm_preview", { p_preview: p.data.preview, p_name: p.data.name, p_interval: p.data.interval, p_monitored: p.data.monitored || null });
-  if (error) return { message: friendly(error.message) };
-  revalidatePath("/", "layout");
-  return { ok: true, to: `/products/${data}` };
+export async function trackAlternative(_: FormState, f: FormData): Promise<FormState> {
+  const r = await trackLink(String(f.get("url") ?? ""), "", id.parse(f.get("id"))); if (!r.id) return { message: r.message };
+  revalidatePath("/", "layout"); return { ok: true, message: "We're opening that page now. It appears here in about a minute." };
 }
-export async function rejectPreview(preview: string, note: string) { const { db } = await requireUser(); if (id.safeParse(preview).success) await db.rpc("reject_preview", { p_preview: preview, p_note: note.slice(0, 500) }); }
 
 const run = async (page: string, q: PromiseLike<{ error: { message: string } | null }>, ok: string): Promise<FormState> => { const { error } = await q; if (error) return { message: friendly(error.message) }; revalidatePath(page); return { ok: true, message: ok }; };
 export async function updateProduct(_: FormState, f: FormData): Promise<FormState> {
   const { db } = await requireUser(); const m = id.parse(f.get("id"));
-  const p = z.object({ name: z.string().trim().min(1).max(200), interval_minutes: z.coerce.number().int().min(15).max(43200) }).safeParse({ name: f.get("name"), interval_minutes: f.get("interval") });
+  const p = z.object({ name: z.string().trim().min(1).max(200), interval_minutes: z.coerce.number().int().min(5).max(43200) }).safeParse({ name: f.get("name"), interval_minutes: f.get("interval") });
   return p.success ? run(`/products/${m}`, db.from("monitored_products").update(p.data).eq("id", m), "Saved.") : { message: "Give the product a name." };
 }
 export async function setProductStatus(_: FormState, f: FormData): Promise<FormState> {

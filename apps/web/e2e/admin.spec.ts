@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { makeAdmin, makeListing, makeUser, watch } from "../../../tests/db/helpers";
 import { db, link, mail, signIn, totp } from "./support";
 
-const PAGES = ["", "/customers", "/customers/support", "/customers/new", "/sign-in", "/subscriptions", "/billing", "/products", "/retailers", "/extraction", "/extraction/errors", "/extraction/prices", "/extraction/matches", "/browser", "/browser/stores", "/browser/reviews", "/browser/schedule", "/browser/readings", "/jobs", "/notifications", "/history", "/health", "/logs", "/logs/sign-ins", "/logs/changes", "/logs/database", "/logs/releases", "/search?q=kettle", "/security", "/configuration", "/legal"];
+const PAGES = ["", "/customers", "/customers/support", "/customers/new", "/sign-in", "/subscriptions", "/billing", "/products", "/retailers", "/extraction", "/extraction/errors", "/extraction/prices", "/extraction/matches", "/browser", "/browser/compatibility", "/browser/stores", "/browser/reviews", "/browser/schedule", "/browser/readings", "/jobs", "/notifications", "/history", "/health", "/logs", "/logs/sign-ins", "/logs/changes", "/logs/database", "/logs/releases", "/search?q=kettle", "/security", "/configuration", "/legal"];
 type Admin = Awaited<ReturnType<typeof makeAdmin>>; let owner: Admin, support: Admin;
 async function enter(page: Page, a: Admin) {
   await signIn(page, a.email); await expect(page).toHaveURL(/\/mfa/); await page.getByLabel("Code").fill(totp(a.secret, Date.now() + 30_000)); await page.getByRole("button", { name: "Continue" }).click(); await expect(page).toHaveURL(/\/dashboard$/); await page.goto("/admin"); await expect(page.getByRole("heading", { level: 1, name: "Admin overview" })).toBeVisible();
@@ -162,9 +162,21 @@ test("the owner replaces the made-up business details", async ({ page }) => {
 for (const [name, size] of [["desktop", { width: 1360, height: 900 }], ["phone", { width: 375, height: 800 }]] as const) test(`every admin page fits a ${name} and loads without errors`, async ({ page }) => {
   await page.setViewportSize(size); const a = await makeAdmin("super_admin"), errors: string[] = []; await enter(page, a); page.on("console", (m) => { if (m.type() === "error") errors.push(`${page.url()}: ${m.text()}`); });
   const l = await makeListing({ name: "Page check" }), job = (await db.query(`insert into monitoring_jobs (kind, listing_id, retailer_id, status, last_error, finished_at) values ('monitor', $1, $2, 'failed', 'no_price', now()) returning id`, [l.listingId, l.retailerId])).rows[0].id;
-  for (const p of [...PAGES, `/customers/${a.id}`, `/products/${l.productId}`, `/retailers/${l.retailerId}`, `/jobs/${job}`, `/browser/stores/${l.retailerId}`]) {
+  for (const p of [...PAGES, `/customers/${a.id}`, `/products/${l.productId}`, `/retailers/${l.retailerId}`, `/jobs/${job}`, `/browser/stores/${l.retailerId}`, `/browser/compatibility/${l.retailerId}`]) {
     await page.goto(`/admin${p}`); await expect(page.getByRole("heading", { level: 1 }), p).toHaveCount(1); await expect(page.getByText("This page didn't load"), p).toHaveCount(0); expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${p} is too wide`).toBeLessThanOrEqual(0);
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}${p.replace(/[0-9a-f-]{36}/, "x").replace(/\//g, "-") || "-home"}.png`, fullPage: true });
   }
   expect(errors).toEqual([]);
+});
+
+test("the owner sees which stores work, records a price by hand, switches a store off and connects a feed", async ({ page }) => {
+  const l = await makeListing({ name: `Kettle ${Date.now()}`, retailer: "Bing Lee", cents: 9900 }), shot = async (n: string) => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${n}.png`, fullPage: true }); };
+  await db.query(`update retailer_adapters set enabled = true where retailer_id = $1`, [l.retailerId]); await enter(page, owner); await page.goto("/admin/browser/compatibility"); await expect(page.getByRole("heading", { name: "Stores", exact: true })).toBeVisible(); await shot("compatibility");
+  await page.goto(`/admin/browser/compatibility/${l.retailerId}`); await expect(page.getByRole("heading", { name: "Ways to get a price" })).toBeVisible(); await shot("compatibility-store");
+  await act(page, "Record what you found about a feed or API", "Save", { Notes: "Affiliate programme, waiting for approval" }); await done(page, "Saved."); await expect(page.getByText("Affiliate programme, waiting for approval").first()).toBeVisible();
+  await act(page, "Switch this store off", "Switch off"); await done(page, "The store is off."); await expect(page.getByText("This store is switched off.")).toBeVisible();
+  await act(page, "Switch this store on", "Switch on"); await done(page, "The store is on.");
+  await page.goto("/admin/browser/compatibility"); await act(page, "Connect a feed or data provider", "Save source", { Name: "Test feed", Address: "https://feeds.example/products.csv?token=abc", "Why we may use it": "Affiliate terms accepted today" }); await expect(page.getByRole("alert").filter({ hasText: "Leave the key out" })).toBeVisible();
+  const form = page.locator("details[open]").filter({ has: page.getByRole("button", { name: "Save source" }) }).last(); await form.getByLabel("Address").fill("https://feeds.example/products.csv"); await form.getByRole("button", { name: "Save source" }).click(); await done(page, "Saved. A feed is loaded"); await expect(page.getByRole("heading", { name: "Test feed" })).toBeVisible();
+  await db.query(`update data_sources set enabled = false where name = 'Test feed'`);
 });

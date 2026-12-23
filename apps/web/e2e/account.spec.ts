@@ -15,7 +15,7 @@ test("one customer cannot open another customer's product", async ({ page }) => 
 test("explains clearly when a page cannot be tracked", async ({ page }) => {
   const u = await makeUser({ trial: true }); await signIn(page, u.email); await expect(page).toHaveURL(/dashboard/);
   for (const [url, text] of [["https://fixture-tools.com.au/private/drill", /asks automated tools not to read/], ["https://fixture-tools.com.au/gone", /no longer exists/], ["http://169.254.169.254/latest/meta-data", /can't open this link/]] as const) {
-    await page.goto("/products/add"); await page.getByLabel("Product link").fill(url); await page.getByRole("button", { name: "Check price" }).click(); await expect(page.getByText(text)).toBeVisible({ timeout: 40_000 });
+    await page.goto("/products/add"); await page.getByLabel("Product link").fill(url); await page.getByRole("button", { name: "Track price" }).click(); await expect(page.getByText(text)).toBeVisible({ timeout: 40_000 });
   }
 });
 test("resets a forgotten password", async ({ page }) => {

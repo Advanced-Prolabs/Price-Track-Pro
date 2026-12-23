@@ -3,8 +3,8 @@ import http from "node:http";
 import net from "node:net";
 import type { AddressInfo } from "node:net";
 
-/** Three made-up shops, served only to the end-to-end tests. They stand in for the internet, not for the extractor. */
-export const SHOPS = ["fixture-tools.com.au", "fixture-hardware.com.au", "fixture-lamps.com.au"];
+/** Made-up shops, served only to the end-to-end tests. They stand in for the internet, not for the extractor. */
+export const SHOPS = ["fixture-tools.com.au", "fixture-hardware.com.au", "fixture-lamps.com.au", "fixture-closed.com.au"];
 const prices: Record<string, number> = { "fixture-tools.com.au": 24900, "fixture-hardware.com.au": 26900 };
 const money = (c: number) => (c / 100).toFixed(2);
 const product = (host: string) => {
@@ -22,6 +22,8 @@ export async function startShops(tls: { key: Buffer; cert: Buffer }, controlPort
   const shop = https.createServer(tls, (q, r) => {
     const host = (q.headers.host ?? "").split(":")[0]!, send = (s: number, b: string, t = "text/html") => { r.writeHead(s, { "content-type": t }); r.end(b); };
     if (q.url === "/robots.txt") return send(200, "User-agent: *\nDisallow: /private/", "text/plain");
+    // This shop asks every visitor to prove they are human, so the app must stop there.
+    if (host === "fixture-closed.com.au") return send(403, `<html><head><title>Just a moment...</title></head><body><div id="challenge-stage"></div></body></html>`);
     if (q.url === "/drill") return send(200, product(host));
     const n = /^\/products\/(\d)$/.exec(q.url ?? "")?.[1]; if (n) return send(200, lamp(Number(n)));
     if (q.url === "/unclear") return send(200, unclear);

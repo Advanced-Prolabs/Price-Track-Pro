@@ -11,19 +11,21 @@ export function ago(iso: string | null | undefined, now = Date.now()): string {
   if (m < 1) return "just now"; if (m < 60) return `${m} min ago`; if (m < 1440) return `${Math.round(m / 60)} hr ago`;
   const d = Math.round(m / 1440); return d === 1 ? "yesterday" : `${d} days ago`;
 }
-export const every = (min: number) => min % 1440 === 0 ? (min === 1440 ? "once a day" : `every ${min / 1440} days`) : min % 60 === 0 ? `every ${min / 60} hours` : `every ${min} minutes`;
+/** How long until a time that is still to come. */
+export function until(iso: string, now = Date.now()): string { const m = Math.round((new Date(iso).getTime() - now) / 60_000); return m < 1 ? "in a moment" : m < 60 ? `in ${m} min` : m < 1440 ? `in ${Math.round(m / 60)} hr` : m < 2880 ? "tomorrow" : `in ${Math.round(m / 1440)} days`; }
+export const every = (min: number) => min % 1440 === 0 ? (min === 1440 ? "once a day" : `every ${min / 1440} days`) : min === 60 ? "every hour" : min % 60 === 0 ? `every ${min / 60} hours` : `every ${min} minutes`;
 export const change = (from: number | null, to: number | null) => from && to && from !== to ? Math.round(((to - from) / from) * 1000) / 10 : null;
 
 export const STOCK: Record<string, string> = { in_stock: "In stock", out_of_stock: "Out of stock", preorder: "Pre-order", backorder: "Back order", limited: "Low stock", unknown: "Stock not shown" };
 
 export const REASONS: Record<string, string> = {
   robots_disallowed: "This store asks automated tools not to read this page, so we can't track it.",
-  policy_restricted: "Tracking is switched off for this store.",
+  policy_restricted: "This store doesn't allow automatic checks, or we have switched them off.",
   access_denied: "This store refused our automated check, so we stopped.",
   challenge: "This store asked for a human check, so we stopped.",
   login_required: "This page needs a sign-in, so we can't read it.",
   rate_limited: "This store asked us to slow down. We'll try again later.",
-  blocked_recently: "This store recently refused our checks. Try again tomorrow.",
+  blocked_recently: "This store refused our last check, so we're waiting a day before we ask again.",
   not_found: "This page no longer exists. Check the link.",
   not_a_product_page: "This doesn't look like a page for one product. Open the product itself and copy that link.",
   no_price: "We couldn't find a price on this page.",
@@ -36,22 +38,28 @@ export const REASONS: Record<string, string> = {
   unsafe_url: "We can't open this link. Use the full address of a public product page.",
   too_large: "This page is too large for us to read.",
   browser_crash: "The page stopped our browser. Try again in a few minutes.",
+  navigation_failed: "The link doesn't lead to a page. Check the address.",
+  render_failed: "The page didn't finish loading.",
+  consent_required: "The store's cookie notice is in the way of the price.",
   unsupported_content: "This link isn't a web page.",
   worker_unavailable: "Price checks are not running right now. Try again later.",
   internal: "Something went wrong on our side. Try again, or contact support if it keeps happening.",
 };
 export const reason = (r: string | null | undefined) => REASONS[r ?? ""] ?? "We couldn't read this page.";
 
-/** What the last check means for the price on screen. */
-export function health(l: Pick<Listing, "last_status" | "last_reason" | "last_confirmed_at">): { tone: "ok" | "warn" | "wait"; text: string } {
-  switch (l.last_status) {
-    case null: case undefined: return { tone: "wait", text: "Waiting for the first check" };
-    case "confirmed": return { tone: "ok", text: "Confirmed" };
-    case "probable": return { tone: "warn", text: "Likely price, not confirmed yet" };
-    case "price_changed_unexpectedly": return { tone: "warn", text: "Unusual new price, checking again" };
-    case "product_unavailable": return { tone: "warn", text: "Unavailable at this store" };
-    case "unverified": return { tone: "warn", text: "Latest price could not be verified" };
-    default: return { tone: "warn", text: reason(l.last_reason) };
+/** Reasons that mean the store itself said no. */
+export const UNAVAILABLE = ["robots_disallowed", "policy_restricted", "access_denied", "challenge", "login_required", "rate_limited", "blocked_recently"];
+type State = "active" | "pending" | "unavailable" | "trouble" | "gone" | "delayed";
+/** Whether this page is really being monitored, in words. Monitoring is never claimed before a price is confirmed, or while checks fail. */
+export function stateOf(l: Pick<Listing, "last_status" | "last_reason" | "last_confirmed_at" | "last_checked_at" | "current_cents" | "monitoring_state">): { state: State; tone: "ok" | "warn" | "wait"; text: string; detail: string | null } {
+  const s = (l.monitoring_state ?? (l.last_status === "blocked" ? "unavailable" : !l.last_confirmed_at ? "pending" : l.last_status === "product_unavailable" ? "gone" : l.last_status === "confirmed" ? "active" : "trouble")) as State, from = l.current_cents !== null ? ` The price shown was confirmed ${ago(l.last_confirmed_at)}.` : "";
+  switch (s) {
+    case "active": return { state: s, tone: "ok", text: "Monitoring", detail: null };
+    case "pending": return { state: s, tone: "wait", text: "Verification pending", detail: !l.last_checked_at ? "Waiting for the first look at this page." : l.last_status === "probable" || l.last_status === "unverified" && !l.last_reason ? "We saw a price but can't confirm it yet. We'll keep checking." : `${reason(l.last_reason)} We'll keep trying.` };
+    case "unavailable": return { state: s, tone: "warn", text: "Automatic monitoring unavailable", detail: (UNAVAILABLE.includes(l.last_reason ?? "") ? reason(l.last_reason) : REASONS.policy_restricted!) + from };
+    case "gone": return { state: s, tone: "warn", text: "Not available at this store", detail: `The store no longer offers this page.${from}` };
+    case "delayed": return { state: s, tone: "warn", text: "Checks are running late", detail: from.trim() || null };
+    default: return { state: "trouble", tone: "warn", text: "Last check failed", detail: (l.last_status === "price_changed_unexpectedly" ? "The store shows an unusual new price, so we're checking it again." : l.last_reason ? reason(l.last_reason) : "The latest price couldn't be confirmed.") + from };
   }
 }
 

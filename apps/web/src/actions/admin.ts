@@ -72,8 +72,8 @@ export async function updateSupport(_: FormState, f: FormData) { return run("adm
 // Plans, coupons and payments
 export async function savePlan(_: FormState, f: FormData): Promise<FormState> {
   const p_id = maybe(f, "id"), price = cents(f.get("price")); if (price === null) return { message: "Enter a price in dollars, such as 9.99." };
-  const hours = Number(s(f, "hours")); if (!(hours > 0)) return { message: "Enter how many hours apart checks can be." };
-  const r = await call<string>("admin_save_plan", { p_id, p: { code: s(f, "code"), name: s(f, "name"), description: s(f, "description"), price_cents: price, billing_interval: s(f, "billing_interval") || null, max_products: int(f, "max_products"), max_listings_per_product: int(f, "max_listings"), min_interval_minutes: Math.round(hours * 60), sms_per_month: int(f, "sms"), history_days: int(f, "history_days"),
+  const apart = int(f, "minutes"); if (!apart || apart < 5) return { message: "Enter how many minutes apart checks can be, from 5." };
+  const r = await call<string>("admin_save_plan", { p_id, p: { code: s(f, "code"), name: s(f, "name"), description: s(f, "description"), price_cents: price, billing_interval: s(f, "billing_interval") || null, max_products: int(f, "max_products"), max_listings_per_product: int(f, "max_listings"), min_interval_minutes: apart, sms_per_month: int(f, "sms"), history_days: int(f, "history_days"),
     features: ["comparison", "advanced_rules", "priority"].filter((x) => on(f, x)), is_public: on(f, "is_public"), sort_order: int(f, "sort_order") }, ...reason(f) });
   if (r.message !== undefined) return { message: r.message };
   return price === 0 ? { ok: true, message: "Plan saved." } : withProvider(await syncPlanPrice(r.data), "Plan saved.", "The plan is saved, but its price didn't reach the payment provider.");
@@ -103,7 +103,7 @@ export async function cancelPaid(_: FormState, f: FormData): Promise<FormState> 
 
 // Stores, checks and prices
 export async function saveRetailer(_: FormState, f: FormData) {
-  return run("admin_update_retailer", { p_id: id(f), p: { access: s(f, "access"), enabled: on(f, "enabled"), allow_browser: on(f, "allow_browser"), allow_shared_history: on(f, "allow_shared_history"), min_interval_minutes: Math.round(Number(s(f, "hours")) * 60) || null, max_concurrency: int(f, "max_concurrency"), min_delay_seconds: int(f, "min_delay"),
+  return run("admin_update_retailer", { p_id: id(f), p: { access: s(f, "access"), enabled: on(f, "enabled"), allow_browser: on(f, "allow_browser"), allow_shared_history: on(f, "allow_shared_history"), min_interval_minutes: int(f, "minutes"), max_concurrency: int(f, "max_concurrency"), min_delay_seconds: int(f, "min_delay"),
     terms_url: s(f, "terms_url"), review_note: s(f, "review_note"), known_issues: s(f, "known_issues"), validated: on(f, "validated") }, ...reason(f) }, "Store updated.");
 }
 export async function retryJob(_: FormState, f: FormData) { return run("admin_retry_job", { p_job: id(f), ...reason(f) }, "New check queued."); }
