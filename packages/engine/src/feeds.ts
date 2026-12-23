@@ -9,10 +9,10 @@ import type { Currency, ExtractionResult, StockStatus } from "./types";
 export interface FeedItem { url: string | null; id: string | null; gtin: string | null; mpn: string | null; title: string | null; brand: string | null; imageUrl: string | null; cents: number; currency: Currency; originalCents: number | null; stock: StockStatus }
 export type FeedFormat = "csv" | "xml" | "json";
 /** Which column or field holds what. Google's product feed names are used when nothing is given. */
-export type FeedMapping = Partial<Record<"url" | "id" | "gtin" | "mpn" | "title" | "brand" | "image" | "price" | "sale_price" | "currency" | "availability" | "items" | /** Set for an approved request of a store's own pages: "dollars" or "cents". */ "unit", string>>;
+export type FeedMapping = Partial<Record<"url" | "id" | "gtin" | "mpn" | "title" | "brand" | "image" | "price" | "sale_price" | "currency" | "availability" | "items", string>>;
 export interface FeedResult { items: FeedItem[]; skipped: number; problems: string[] }
 
-const NAMES: Record<Exclude<keyof FeedMapping, "items" | "unit">, string[]> = {
+const NAMES: Record<Exclude<keyof FeedMapping, "items">, string[]> = {
   url: ["link", "canonical_link", "url", "product_url", "producturl", "deep_link", "merchant_deep_link"], id: ["id", "sku", "product_id", "merchant_product_id"], gtin: ["gtin", "ean", "barcode", "upc", "product_gtin"],
   mpn: ["mpn", "model_number", "model", "manufacturer_part_number"], title: ["title", "name", "product_name"], brand: ["brand", "brand_name", "manufacturer"], image: ["image_link", "image", "image_url", "merchant_image_url"],
   price: ["price", "search_price", "current_price", "retail_price"], sale_price: ["sale_price", "special_price"], currency: ["currency", "currency_code", "price_currency"], availability: ["availability", "in_stock", "stock_status", "stock"],
@@ -36,7 +36,7 @@ export function parseFeed(text: string, format: FeedFormat, mapping: FeedMapping
 /** Reads one product, or says which part is missing. */
 export function readItem(row: Record<string, unknown>, mapping: FeedMapping = {}, fallback: Currency | null = null): FeedItem | "price" | "currency" | "key" {
   const low = new Map(Object.entries(row).map(([k, v]) => [k.toLowerCase().replace(/^g:/, "").trim(), v]));
-  const get = (k: Exclude<keyof FeedMapping, "items" | "unit">): string | null => { const m = mapping[k]; const v = m ? (m.includes(".") ? dig(row, m) : row[m] ?? low.get(m.toLowerCase())) : NAMES[k].map((n) => low.get(n)).find((x) => x !== undefined && x !== ""); return v === undefined || v === null || typeof v === "object" ? null : String(v).trim() || null; };
+  const get = (k: Exclude<keyof FeedMapping, "items">): string | null => { const m = mapping[k]; const v = m ? (m.includes(".") ? dig(row, m) : row[m] ?? low.get(m.toLowerCase())) : NAMES[k].map((n) => low.get(n)).find((x) => x !== undefined && x !== ""); return v === undefined || v === null || typeof v === "object" ? null : String(v).trim() || null; };
   const full = get("price"), sale = get("sale_price"), a = amount(full), b = amount(sale), cents = b && (!a || b < a) ? b : a; if (!cents) return "price";
   const cur = normaliseCurrency(get("currency")) ?? normaliseCurrency(/\b([A-Z]{3})\b/.exec(`${full} ${sale}`)?.[1]) ?? fallback; if (!cur) return "currency";
   const link = get("url"), url = link && /^https?:\/\//i.test(link) ? link : null, gtin = normaliseGtin(get("gtin")); if (!url && !gtin) return "key";

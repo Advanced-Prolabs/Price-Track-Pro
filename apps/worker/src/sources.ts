@@ -1,6 +1,6 @@
 import type pg from "pg";
 import {
-  canonicalUrl, emptyIdentity, emptyResult, parseFeed, planSources, readEndpoint, readItem, resultFromItem, slugOf, RECOVERY, isRefusal,
+  canonicalUrl, emptyResult, parseFeed, planSources, readItem, resultFromItem, RECOVERY, isRefusal,
   type Currency, type FailureCategory, type FeedFormat, type FeedItem, type FeedMapping, type PublicData, type SourceMethod, type SourcePlan, type SourceStats, type VisitMethod,
 } from "@ptp/engine";
 import type { Extraction, ExtractionRequest, Extractor, Job, Policy } from "./jobs";
@@ -37,7 +37,7 @@ const note = (attempts: Attempt[], channel: SourceMethod | null) => ({ structure
 export async function fromProvider(db: Db, retailerId: string, p: Page, download?: Downloader): Promise<Extraction | null> {
   if (!download) return null;
   const { rows } = await db.query(`select d.* from data_sources d where d.enabled and d.kind = 'provider' and (d.retailer_id = $1 or d.retailer_id is null) and private.has_source($1, 'provider') order by d.retailer_id nulls last, d.price_per_call_cents`, [retailerId]);
-  const attempts: Attempt[] = [], gtin = p.identity?.gtins?.[0] ?? "", fill: Record<string, string> = { url: p.url, gtin, sku: p.identity?.sku ?? "", title: p.identity?.name ?? "", slug: slugOf(p.url) };
+  const attempts: Attempt[] = [], gtin = p.identity?.gtins?.[0] ?? "", fill: Record<string, string> = { url: p.url, gtin, sku: p.identity?.sku ?? "", title: p.identity?.name ?? "" };
   for (const s of rows as DataSource[]) {
     const needs = [...s.url.matchAll(/\{(\w+)\}/g)].map((m) => m[1]!); if (needs.some((k) => !fill[k])) continue;
     // Counted before the call, so two checks at once can't go past the allowance.
@@ -45,14 +45,13 @@ export async function fromProvider(db: Db, retailerId: string, p: Page, download
     const t = Date.now(); let reason = "no_price";
     try {
       const r = await download({ url: s.url.replace(/\{(\w+)\}/g, (_, k: string) => encodeURIComponent(fill[k]!)), secret: s.secret_name, header: s.secret_header, maxBytes: 2_000_000 });
-      if (s.mapping.unit && [401, 403, 429].includes(r.status)) { reason = "access_denied"; await endpointRefused(db, s, r.status); }
-      else if (r.status === 404) reason = "not_found"; else if (r.status !== 200) reason = r.status === 429 ? "rate_limited" : "server_error";
+      if (r.status === 404) reason = "not_found"; else if (r.status !== 200) reason = r.status === 429 ? "rate_limited" : "server_error";
       else {
-        const endpoint = !!s.mapping.unit, item = endpoint ? readEndpoint(JSON.parse(r.body), s.mapping, { ...emptyIdentity(), ...p.identity, gtins: p.identity?.gtins ?? [] }, s.currency) : answer(JSON.parse(r.body), s, p); await db.query(`update data_sources set last_run_at = now(), last_ok_at = now(), last_error = null where id = $1`, [s.id]);
+        const item = answer(JSON.parse(r.body), s, p); await db.query(`update data_sources set last_run_at = now(), last_ok_at = now(), last_error = null where id = $1`, [s.id]);
         if (item) {
           const result = resultFromItem(p.url, item, { id: s.id, name: s.name, feed: false }); result.variantKey = p.variantKey || null;
           // It counts as confirmed only when it names this very page or barcode. Otherwise a person decides.
-          if (endpoint || (item.url ? sameUrl(item.url, p) : !!item.gtin && item.gtin === gtin)) result.status = "confirmed";
+          if (item.url ? sameUrl(item.url, p) : !!item.gtin && item.gtin === gtin) result.status = "confirmed";
           attempts.push({ method: "provider", ok: result.status === "confirmed", reason: null, cents: result.amountCents, confidence: result.confidence.score, ms: Date.now() - t, agreed: null, costCents: Number(s.price_per_call_cents) });
           return { result, httpStatus: r.status, retryAfterSeconds: null, insight: note(attempts, "provider") };
         }
@@ -62,12 +61,6 @@ export async function fromProvider(db: Db, retailerId: string, p: Page, download
     attempts.push({ method: "provider", ok: false, reason, cents: null, confidence: 0, ms: Date.now() - t, agreed: null, costCents: Number(s.price_per_call_cents) });
   }
   return attempts.length ? { result: emptyResult(p.url, "extraction_failed", "no_price", { method: "api", notes: ["no data provider had this product"] }), httpStatus: null, retryAfterSeconds: null, insight: note(attempts, null) } : null;
-}
-/** The store turned down a request that was approved. It is switched off at once, and a person decides what happens next. */
-async function endpointRefused(db: Db, s: DataSource, status: number) {
-  await db.query(`update data_sources set enabled = false where id = $1`, [s.id]);
-  await db.query(`update capture_endpoints set needs_review = true, decision = 'PERMISSION_REQUIRED' where source_id = $1`, [s.id]);
-  await db.query(`select private.tell_admins($1, $2, $3, $4)`, [`endpoint-refused:${s.id}`, "A store refused an approved data request", `${s.name} answered HTTP ${status}, so it is switched off. Check the permission before you approve it again.`, `/admin/assisted/${s.retailer_id}`]);
 }
 const sameUrl = (a: string, p: Page) => { try { const c = canonicalUrl(a, p.variantKey); return c.url === p.url && c.variantKey === p.variantKey; } catch { return false; } };
 /** Finds this product in a provider's answer, which may hold one product or a list. */
