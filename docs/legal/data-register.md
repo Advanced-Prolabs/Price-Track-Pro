@@ -1,6 +1,6 @@
 # Data, retention and supplier register
 
-Draft for legal review. This describes what the code does at commit `56ea2b3`. Update it, and the privacy policy, whenever a table, supplier or region changes.
+Draft for legal review. This describes what the code does at commit `af5254b`. Update it, and the privacy policy, whenever a table, supplier or region changes.
 
 ## Personal information and how long it stays
 
@@ -22,17 +22,17 @@ Draft for legal review. This describes what the code does at commit `56ea2b3`. U
 | Staff action log | `administrator_audit_logs` | Never. It cannot be changed. | Can include account number and old values. Do not write contact details to it. |
 | Changes to accounts, plans, trials and settings | `database_changes` | Daily job, 13 months | Holds account numbers. Names, mobile numbers, coded emails and payment references are hidden. |
 | Website and tracker errors | `app_logs` | Daily job, 90 days | Error text could still carry a personal detail. Check a sample before launch. |
+| Pages that customers captured in their own browser, cleaned (`captures.page`) | `captures` | Daily job, 7 days (`capture_page_days`). Capture was removed on 23 December 2026, so no new ones arrive. | The clean-up was automatic and can have missed a personal detail in ordinary text |
+| Record of each past capture: person, store, time, result | `captures` | Daily job, 365 days (`capture_log_days`), or account deleted | None |
+| Prices captured in the past | `product_listings` with an `owner_id`, and their `price_observations` and `price_history_aggregates` | Account deleted, or a daily job once the product is removed and 90 days have passed since the last capture | Visible to that customer, and to staff with `operations.read` |
 | Security events | `security_events` | 24 months | None |
 | Use counters, which can include a mobile number | `private.rate_limits` | Daily job, 2 days | None |
-| Pages that customers captured, cleaned (`captures.page`) | `captures` | Daily job, 7 days (`capture_page_days`), up to 14 days if still waiting to be read, or at once when the agreement is taken back | The clean-up is automatic and can miss a personal detail in ordinary text |
-| Record of each capture: person, store, time, result | `captures` | 365 days (`capture_log_days`), or account deleted | None |
-| Captured prices | `product_listings` with an `owner_id`, and their `price_observations` | Account deleted, or a daily job once the product is removed and 90 days have passed since the last capture | Visible to that customer, and to staff with `operations.read` |
 | Failed-page diagnostics (mostly not personal) | `extraction_diagnostics` | Daily job, 30 days | None |
 | Close looks at a store page: who asked, cleaned list of requests, picture of the page, and an administrator's own visit if they add it | `browser_diagnoses` | Tracker, 30 days | No cookies, headers, parameter values or answers are kept. Deletion stops while no tracker is running. |
 | Failures at stores (not personal) | `failure_events` | Daily job, 90 days | None |
 | Staff member who entered or approved a price, with a note | `price_observations` | Never | Only staff can read it. Set an end date. |
 
-Shared price records (`products`, `product_listings`, `price_observations`, `price_history_aggregates`) hold no customer number, except for captured prices, which belong to one customer. The shared ones stay after an account is deleted.
+Shared price records (`products`, `product_listings`, `price_observations`, `price_history_aggregates`) hold no customer number, except for prices captured in the past, which belong to one customer. The shared ones stay after an account is deleted. `capture_profiles` and the tables beside it still hold how a store's pages are built, with no personal information. Nothing uses or deletes them.
 
 ### End dates still to be set, for the owner and lawyer to confirm
 

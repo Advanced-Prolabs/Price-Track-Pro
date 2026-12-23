@@ -27,7 +27,7 @@ export async function confirmPhone(_: FormState, f: FormData): Promise<FormState
   return error || !data ? { message: "That code is wrong or has expired. Ask for a new one." } : done(null, "Mobile number verified.");
 }
 export async function setConsent(_: FormState, f: FormData): Promise<FormState> {
-  const { db } = await requireUser(); const purpose = z.enum(["marketing_email", "marketing_sms", "sms_alerts", "assisted_capture"]).parse(f.get("purpose")); const granted = f.get("granted") === "true";
+  const { db } = await requireUser(); const purpose = z.enum(["marketing_email", "marketing_sms", "sms_alerts"]).parse(f.get("purpose")); const granted = f.get("granted") === "true";
   return done((await db.rpc("set_consent", { p_purpose: purpose, p_granted: granted, p_wording: String(f.get("wording") ?? "") })).error, granted ? "Turned on." : "Turned off.");
 }
 export async function deleteAccount(_: FormState, f: FormData): Promise<FormState> {

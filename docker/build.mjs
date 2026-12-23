@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), ".."); if (!process.argv[2]) throw new Error("Say where to put the folder.");
 const out = resolve(process.argv[2]), app = join(out, "app");
 rmSync(out, { recursive: true, force: true }); mkdirSync(app, { recursive: true });
-const PARTS = ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.base.json", ".dockerignore", "patches", "packages", "apps/worker/package.json", "apps/worker/Dockerfile", "apps/worker/src", "apps/extractor/package.json", "apps/extractor/Dockerfile", "apps/extractor/src", "apps/web/package.json", "apps/extension/package.json", "docker/compose.yaml", "docker/seccomp.json"];
+const PARTS = ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.base.json", ".dockerignore", "patches", "packages", "apps/worker/package.json", "apps/worker/Dockerfile", "apps/worker/src", "apps/extractor/package.json", "apps/extractor/Dockerfile", "apps/extractor/src", "apps/web/package.json", "docker/compose.yaml", "docker/seccomp.json"];
 // autocrlf would turn the files into Windows ones, which the Linux containers can't all read.
 const tar = execFileSync("git", ["-c", "core.autocrlf=false", "archive", "HEAD", ...PARTS], { cwd: root, maxBuffer: 1e8 });
 execFileSync("tar", ["-xf", "-", "-C", app], { input: tar });
