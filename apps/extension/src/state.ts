@@ -17,10 +17,10 @@ export async function api<T>(path: string, body?: unknown): Promise<{ ok: boolea
 export interface Mine { on_visit: boolean; due: number; products: { url: string; variant: string; last: string }[] }
 const NONE: Mine = { on_visit: false, due: 0, products: [] };
 export const mine = async () => ((await chrome.storage.local.get("mine")).mine as Mine | undefined) ?? NONE;
-/** Asks our own website, never a store. The icon then shows how many prices wait for the customer. */
-export async function sync(): Promise<Mine> {
-  const r = await api<Mine>("/products").catch(() => null); if (!r) return mine();
-  const m = r.ok ? r.data : r.status === 401 || r.status === 403 ? NONE : await mine(); await chrome.storage.local.set({ mine: m });
+/** Asks our own website, never a store. The icon then shows how many prices wait for the customer. Null when there was no clear answer. */
+export async function sync(): Promise<Mine | null> {
+  const r = await api<Mine>("/products").catch(() => null); if (!r || !r.ok && r.status !== 401 && r.status !== 403) return null;
+  const m = r.ok ? r.data : NONE; await chrome.storage.local.set({ mine: m });
   await chrome.action.setBadgeBackgroundColor({ color: "#0b5d4e" }); await chrome.action.setBadgeTextColor({ color: "#ffffff" }); await chrome.action.setBadgeText({ text: m.due ? String(Math.min(m.due, 99)) : "" });
   await chrome.action.setTitle({ title: m.due ? `Capture this product. ${m.due} ${m.due === 1 ? "price needs" : "prices need"} a capture.` : "Capture this product" }); return m;
 }

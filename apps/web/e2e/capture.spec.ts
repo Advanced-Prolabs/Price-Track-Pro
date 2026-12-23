@@ -89,7 +89,11 @@ test("a captured product's price is recorded when the customer opens its page, o
     pop = await button(c, again); await expect(pop.getByRole("heading", { name: "$89.00 recorded" })).toBeVisible(); await pop.close();
 
     // Another page of the same store isn't theirs, so nothing is sent. Taking the agreement back ends it at once, whatever the extension still remembers.
-    await later(); await again.goto(SAW); await again.waitForTimeout(5000); expect(await rows()).toHaveLength(2); await page.goto("/capture"); await page.getByRole("button", { name: "Turn it off" }).click(); await expect(page.getByText("You agreed")).toHaveCount(1); await again.goto(LAMP); await again.waitForTimeout(5000); expect(await rows()).toHaveLength(2);
+    await later(); await again.goto(SAW); await again.waitForTimeout(5000); expect(await rows()).toHaveLength(2); await page.goto("/capture"); await page.getByRole("button", { name: "Turn it off" }).click(); await expect(page.getByText("You agreed")).toHaveCount(1);
+    const sent: string[] = [], sw = c.serviceWorkers()[0]!; c.on("request", (r) => { if (r.serviceWorker() && r.url().includes("/api/capture")) sent.push(`${r.method()} ${new URL(r.url()).pathname}`); });
+    // What the extension remembers is put back as it was before, as when the last answer is an hour old.
+    await sw.evaluate(async (url) => { const s = (globalThis as unknown as { chrome: { storage: { local: { set(o: object): Promise<void> } } } }).chrome.storage.local; await s.set({ mine: { on_visit: true, due: 1, products: [{ url, variant: "", last: "2026-01-01T00:00:00Z" }] } }); }, LAMP);
+    await again.goto(LAMP); await expect.poll(() => sent, { timeout: 15_000 }).toContain("GET /api/capture/products"); await again.waitForTimeout(3000); expect(sent, "the page never leaves the browser").not.toContain("POST /api/capture/visit"); expect(await rows()).toHaveLength(2);
     await page.goto("/products"); await page.getByRole("link", { name: "Acme Lamp LX500" }).click(); await expect(page.getByText("when you opened the page")).toHaveCount(1);
   } finally { await c.close(); await setPrice(HOST, 25900); }
 });

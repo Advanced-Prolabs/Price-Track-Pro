@@ -1,7 +1,7 @@
 import { canonicalUrl, cleanCapture, NOT_PRODUCT, readCapture, type CapturedPage, type ExtractionResult } from "@ptp/engine";
 import { measurePrices } from "../../extractor/src/measure";
 import { heard, listen, readPage, type Seen } from "./page";
-import { api, keyOf, mine, originOf, sync, type CaptureMessage, type State } from "./state";
+import { api, keyOf, mine, originOf, sync, type CaptureMessage, type Mine, type State } from "./state";
 
 /**
  * Reads the one page that the customer asked for. The page is cleaned here, before anything leaves the browser. Chrome
@@ -76,13 +76,15 @@ const SIX_HOURS = 6 * 3_600_000, mark = (tab: number, text: string, title: strin
 async function visited(id: number) {
   const open = async () => { const t = await chrome.tabs.get(id).catch(() => null); return t?.active && t.status === "complete" && !t.incognito && t.url?.startsWith("https:") ? t.url : null; };
   const url = await open(); if (!url || active.has(id)) return;
-  const m = await mine(); if (!m.on_visit) return;
-  const at = canonicalUrl(url), p = m.products.find((x) => x.url === at.url && x.variant === at.variantKey); if (!p || Date.now() - Date.parse(p.last) < SIX_HOURS || !(await chrome.permissions.contains({ origins: [originOf(url)] }))) return;
+  const at = canonicalUrl(url), wanted = (m: Mine | null) => !!m?.on_visit && m.products.some((x) => x.url === at.url && x.variant === at.variantKey && Date.now() - Date.parse(x.last) >= SIX_HOURS);
+  if (!wanted(await mine()) || !(await chrome.permissions.contains({ origins: [originOf(url)] }))) return;
   if (active.has(id)) return; active.add(id);
   try {
     await pause(2500); if ((await open()) !== url) return;
     const seen = await look(id, []); if (!seen || seen === "private" || seen.result.status === "blocked" || seen.result.reason === "not_found") return;
     const ask = () => mark(id, "?", "Press Capture Product to record this price"); if (seen.result.status !== "confirmed") return void (await ask());
+    // The list in this browser can be an hour old. The agreement has to stand now, or the page stays here.
+    if (!wanted(await sync())) return;
     const r = await api<Sent>("/visit", { ...fit(seen.page), extension: chrome.runtime.getManifest().version }); if (!r.ok) return void (r.data.error === "not_clear" && (await ask()));
     await put(id, { step: "sent", url, capture: r.data.capture, monitored: r.data.monitored, running: r.data.running, ...r.data.reading }); await mark(id, "✓", "Price sent to Price Track Pro");
     // An unusual price waits for the customer's yes.
