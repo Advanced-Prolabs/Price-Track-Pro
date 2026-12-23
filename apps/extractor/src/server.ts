@@ -15,7 +15,7 @@ const act = (b: Record<string, unknown>): Act | null => { const k = b.kind as st
 /** Codes a caller can show in words. Anything else is an internal error. */
 const EXPECTED = ["session_busy", "session_over", "no_free_browser", "page_not_allowed", "page_did_not_open", "timeout"];
 
-type Service = Pick<ExtractionService, "extract"> & Partial<Pick<ExtractionService, "replay" | "download" | "openSession" | "act" | "stats" | "sessions" | "healthy">>;
+type Service = Pick<ExtractionService, "extract"> & Partial<Pick<ExtractionService, "diagnose" | "replay" | "download" | "openSession" | "act" | "stats" | "sessions" | "healthy">>;
 /** Private API for the tracker. It holds no database credentials and returns readings only. */
 export function createServer(service: Service, token: string, maxActive = 6): http.Server {
   if (token.length < 24) throw new Error("EXTRACTOR_TOKEN must be at least 24 characters");
@@ -23,12 +23,12 @@ export function createServer(service: Service, token: string, maxActive = 6): ht
   const send = (res: http.ServerResponse, code: number, body: unknown) => { res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
   return http.createServer(async (req, res) => {
     if (req.method === "GET" && req.url === "/health") return send(res, service.healthy === false ? 503 : 200, { ok: service.healthy !== false, active });
-    const path = req.url ?? "", known = ["/v1/extract", "/v1/replay", "/v1/download", "/v1/session/open", "/v1/session/act", "/v1/session/close"].includes(path);
+    const path = req.url ?? "", known = ["/v1/extract", "/v1/diagnose", "/v1/replay", "/v1/download", "/v1/session/open", "/v1/session/act", "/v1/session/close"].includes(path);
     if (!(req.method === "POST" && known) && !(req.method === "GET" && path === "/v1/stats")) return send(res, 404, { error: "not_found" });
     if (!timingSafeEqual(digest(req.headers.authorization ?? ""), digest(`Bearer ${token}`))) return send(res, 401, { error: "unauthorised" });
     if (path === "/v1/stats") return send(res, 200, service.stats?.() ?? {});
     // An operator's steps are short and must not be locked out by a full queue.
-    const heavy = ["/v1/extract", "/v1/replay", "/v1/download"].includes(path);
+    const heavy = ["/v1/extract", "/v1/diagnose", "/v1/replay", "/v1/download"].includes(path);
     if (heavy && active >= maxActive) return send(res, 503, { error: "busy" });
     if (heavy) active++;
     try {
@@ -41,6 +41,10 @@ export function createServer(service: Service, token: string, maxActive = 6): ht
         case "/v1/extract": {
           if (!url) return send(res, 400, { error: "bad_url" });
           return send(res, 200, await service.extract({ url, variantKey: text(b.variantKey, 200), allowBrowser: b.allowBrowser !== false, saved: saved(b.saved), order: Array.isArray(b.order) ? VISITS.filter((m) => (b.order as unknown[]).includes(m)) : undefined, compare: b.compare === true, currentCents: cents(b.currentCents), publicData: publicData(b.publicData), patient: b.patient === true, mode: ["discover", "test"].includes(b.mode as string) ? (b.mode as ExtractRequest["mode"]) : "check", knownCents: cents(b.knownCents), keepSnapshot: b.keepSnapshot === true }));
+        }
+        case "/v1/diagnose": {
+          if (!url) return send(res, 400, { error: "bad_url" });
+          return send(res, 200, await service.diagnose!({ url, variantKey: text(b.variantKey, 200), saved: saved(b.saved), visible: typeof b.visible === "boolean" ? b.visible : null }));
         }
         case "/v1/replay": {
           const snapshot = text(b.snapshot, 2_200_000); if (!snapshot) return send(res, 400, { error: "bad_snapshot" });

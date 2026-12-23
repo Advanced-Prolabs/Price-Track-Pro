@@ -20,6 +20,7 @@
     "test:e2e": "pnpm --filter @ptp/web test:e2e",
     "build": "pnpm -r build",
     "measure:store": "tsx scripts/measure-store.ts",
+    "diagnose:page": "tsx scripts/diagnose-page.ts",
     "admin:bootstrap": "tsx scripts/bootstrap-admin.ts"
   },
   "devDependencies": {
