@@ -1,7 +1,7 @@
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import { spawn, type ChildProcess } from "node:child_process";
 import type { AdapterConfig, PageSnapshot, RenderedPrice } from "@ptp/engine";
-import { DEFAULT_CONFIG } from "@ptp/engine";
+import { assessAccess, DEFAULT_CONFIG } from "@ptp/engine";
 import { failureOf, FetchError } from "./fetch";
 import { acceptCookies, consentWall, lookAround, type CookieJar } from "./cookies";
 import { waitForProduct, type Readiness } from "./ready";
@@ -10,7 +10,7 @@ import { treeUsage } from "./usage";
 export interface RenderOptions { proxy: string; userAgent: string; timeoutMs?: number; allowNavigation: (url: string) => Promise<boolean>; config?: AdapterConfig; shot?: (p: PageSnapshot) => boolean; jar?: CookieJar; /** Another try after a page that didn't finish: allow it more time. */ patient?: boolean }
 export interface Shot { data: string; width: number; height: number }
 export interface Rendered { page: PageSnapshot; readiness: Readiness | null; browserMs: number; requests: number; bytes: number; shot: Shot | null; /** A cookie notice still covers the page. */ consentWall: boolean; /** The page is built by its own scripts. */ scripted: boolean }
-export interface PoolOptions { max?: number; recycleAfter?: number; sandbox?: boolean; maxMb?: number; /** For tests with a made-up certificate. No setting reaches this. */ extraArgs?: string[] }
+export interface PoolOptions { max?: number; recycleAfter?: number; sandbox?: boolean; maxMb?: number; /** An installed browser to use instead of the one that comes with Playwright, such as msedge on Windows. */ channel?: string; /** For tests with a made-up certificate. No setting reaches this. */ extraArgs?: string[] }
 
 export const VIEW = { width: 1366, height: 900 };
 export const crashed = (message: string) => Object.assign(new Error(message), { crash: true });
@@ -38,7 +38,7 @@ export class BrowserPool {
   private waiting: (() => void)[] = [];
   private display: { proc: ChildProcess; name: string } | null = null;
   readonly max: number;
-  private o: Required<PoolOptions>;
+  private o: Required<Omit<PoolOptions, "channel">> & Pick<PoolOptions, "channel">;
   readonly stats = { launches: 0, crashes: 0, recycled: 0, pages: 0, failed: 0, busyMs: 0, failuresInARow: 0 };
   constructor(o: PoolOptions = {}) { this.o = { max: 2, recycleAfter: 50, sandbox: true, maxMb: 1400, extraArgs: [], ...o }; this.max = this.o.max; }
   get busy() { return this.active; }
@@ -48,7 +48,7 @@ export class BrowserPool {
   async launch(headless: boolean): Promise<Browser> {
     try {
       const b = await chromium.launch({
-        headless, chromiumSandbox: this.o.sandbox,
+        headless, chromiumSandbox: this.o.sandbox, channel: this.o.channel,
         // Loopback goes through the proxy as well, where it is refused. WebRTC may not go around it.
         args: ["--proxy-bypass-list=<-loopback>", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-quic", "--disable-background-networking", "--disable-dev-shm-usage", "--js-flags=--max-old-space-size=512", ...this.o.extraArgs, ...(headless ? [] : [`--window-size=${VIEW.width},${VIEW.height + 90}`])],
         proxy: { server: "http://per-context" }, ...(headless ? {} : { env: { ...process.env, DISPLAY: await this.screen() } as Record<string, string> }),
@@ -110,15 +110,20 @@ export class BrowserPool {
         });
         const status = res?.status() ?? 0;
         let readiness: Readiness | null = null;
-        if (status < 400) {
+        // Asked before every click and movement. A page that refuses us, asks for a human check, or can't be read yet is left alone.
+        const headers = res?.headers() ?? {}, refusal = async () => { const html = await page.content().catch(() => null); return html === null ? null : assessAccess({ status, headers, html, finalUrl: page.url() }); };
+        const clear = async () => { const v = await refusal(); return !!v && !v.blocked; }, accept = async () => ((await clear()) ? acceptCookies(page) : null);
+        const first = status < 400 ? await refusal() : null, stopped = !!first?.blocked;
+        if (first?.reason === "challenge") readiness = { outcome: "challenge", ms: 0, signals: [] };
+        if (status < 400 && !stopped) {
           // A banner can come late, and some shops show no price before it is answered. So it is looked for until the page is ready.
-          let answered = await acceptCookies(page), looking = true;
-          const banner = (async () => { for (let i = 0; looking && !answered && i < 25; i++) { await page.waitForTimeout(400); answered = await acceptCookies(page); } })().catch(() => {});
-          await lookAround(page); readiness = await waitForProduct(page, o.patient ? { ...cfg.ready, timeoutMs: Math.min(cfg.ready.timeoutMs * 2, 40_000) } : cfg.ready, watch.open); looking = false; await banner;
+          let answered = await accept(), looking = true;
+          const banner = (async () => { for (let i = 0; looking && !answered && i < 25; i++) { await page.waitForTimeout(400); answered = await accept(); } })().catch(() => {});
+          await lookAround(page, clear); readiness = await waitForProduct(page, o.patient ? { ...cfg.ready, timeoutMs: Math.min(cfg.ready.timeoutMs * 2, 40_000) } : cfg.ready, watch.open); looking = false; await banner;
         }
         const wall = status < 400 && !!readiness && readiness.outcome !== "ready" && (await consentWall(page)), scripted = status < 400 && (await page.evaluate(() => document.scripts.length > 0 && (document.body?.innerText ?? "").trim().length < 400).catch(() => false));
-        const snapshot = await capture(page, url, status, res?.headers() ?? {}, watch);
-        if (status < 400) await o.jar?.keep(ctx, url);
+        const snapshot = await capture(page, url, status, headers, watch);
+        if (status < 400 && (await clear())) await o.jar?.keep(ctx, url);
         return { page: snapshot, readiness, browserMs: Date.now() - started, requests: watch.count(), bytes: watch.bytes(), shot: o.shot?.(snapshot) ? await takeShot(page) : null, consentWall: wall, scripted };
       })();
       const crash = new Promise<never>((_, rej) => page.on("crash", () => rej(crashed("the page crashed the browser"))));
