@@ -1,6 +1,6 @@
 # Compliance checklist
 
-Draft for legal review. Checked against the code at commit `c05cfe0` on 22 December 2026. Recheck before launch.
+Draft for legal review. Checked against the code at commit `b50c544` on 22 December 2026. Recheck before launch.
 
 **Status:** **Done** = in the code and confirmed by reading it. **Drafted** = written, awaiting a lawyer. **Missing** = not in the code. **Owner** = a business decision or action.
 
@@ -97,11 +97,12 @@ Do not open SMS until 4, 5 and 6 are done. Do not open payments until 11 and 12 
 |---|---|---|
 | Identifies itself | Done | `PriceTrackPro` with a contact page |
 | Follows robots.txt | Done | Checked before each page and redirect, refreshed daily |
-| Stops when refused; no CAPTCHA solving or disguise | Partly | `packages/engine/src/access.ts` and `failure.ts`. Waits a day, then stops for good after three refusals. On a page that loads normally but holds a human check, the browser scrolls and moves the pointer before it notices the check. It should look for the check first. |
+| Stops when refused; no CAPTCHA solving or disguise | Done | `packages/engine/src/access.ts` and `failure.ts`. Waits a day, then stops until a person decides after three refusals. The browser looks for a human check before it clicks or moves the pointer. |
 | Store terms read | Missing | No store reviewed. Any link can be tracked, about every 5 minutes, unless `reviewed_stores_only` is on. |
 | Cookie notices | For the lawyer | Accepted by the browser at the owner's request; cookies kept in memory for up to a day |
 | Feeds and data companies | None connected | A written reason is required for each. Add any new company to the supplier register first if it receives personal information. |
-| Prices entered by staff | Partly | Who, where and when are recorded. The database also lets customers who track the product read the staff member's account number and note. Limit those columns. |
+| Prices entered by staff | Done | Who, where and when are recorded, and only staff can read that |
+| Hosting suppliers' own rules on scraping | Open | Supabase bans storing scraped data that breaks a store's terms or robots.txt, or has no explicit authorisation. Vercel bans scrapers, so none runs there. See section 7 of the [assessment](assessment.md). |
 | Can switch a store off or slow it down | Done | Admin retailers page |
 | Contact address for stores | Missing | `/bot` explains robots.txt but gives no email |
 | Store images not shown | Done | Address stored, image not displayed |

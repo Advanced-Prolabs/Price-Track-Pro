@@ -1,6 +1,6 @@
 # Data, retention and supplier register
 
-Draft for legal review. This describes what the code does at commit `c05cfe0`. Update it, and the privacy policy, whenever a table, supplier or region changes.
+Draft for legal review. This describes what the code does at commit `b50c544`. Update it, and the privacy policy, whenever a table, supplier or region changes.
 
 ## Personal information and how long it stays
 
@@ -26,7 +26,7 @@ Draft for legal review. This describes what the code does at commit `c05cfe0`. U
 | Use counters, which can include a mobile number | `private.rate_limits` | Daily job, 2 days | None |
 | Failed-page diagnostics (mostly not personal) | `extraction_diagnostics` | Daily job, 30 days | None |
 | Failures at stores (not personal) | `failure_events` | Daily job, 90 days | None |
-| Staff member who entered or approved a price, with a note | `price_observations` | Never | Readable by customers who track the product. Limit it to staff. |
+| Staff member who entered or approved a price, with a note | `price_observations` | Never | Only staff can read it. Set an end date. |
 
 Shared price records (`products`, `product_listings`, `price_observations`, `price_history_aggregates`) hold no customer number. They stay after an account is deleted.
 
@@ -47,6 +47,7 @@ None of these agreements has been confirmed as signed. A supplier may be used wi
 | Supabase | All customer records | Project is in Sydney. The company and support staff may be elsewhere. | Accept the data agreement. Free plan has no automatic backups; Pro keeps 7 days ([pricing](https://supabase.com/pricing.md)). Use Pro for launch. |
 | Vercel | Web requests, IP address, page data in transit | Sydney, set in `apps/web/vercel.json`. Routing and delivery run worldwide ([Vercel](https://vercel.com/docs/functions/configuring-functions/region.md)). | Check the region after the first deployment. Accept the data agreement. |
 | Render | Email, mobile number, alert content in transit | Singapore, set in `render.yaml` | Accept the data agreement |
+| The owner's own computer | Can read the whole database while the price checker runs there, before Render is set up | The owner's premises | Encrypt the disk, lock the screen and use a separate sign-in. The database address is saved in the Windows user folder. Remove it when Render takes over. |
 | Resend | Email address, message content | United States, whatever sending region is chosen. Kept 30 days ([Resend](https://resend.com/security/gdpr)) | Accept the data agreement |
 | Twilio | Mobile number, SMS text | United States by default ([Twilio regions](https://www.twilio.com/docs/global-infrastructure/understanding-twilio-regions.md)). Shown for 13 months, then kept until deleted ([Twilio](https://support.twilio.com/hc/en-us/articles/223181008-Twilio-SMS-message-and-traffic-storage)) | Accept the data agreement. Set the shortest retention and turn off archives. |
 | Stripe | Billing contact and card details | To confirm in its agreement | Built but not switched on. It receives email, account number, and agreement and coupon references. |
