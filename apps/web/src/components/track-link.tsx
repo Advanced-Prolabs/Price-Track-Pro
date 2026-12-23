@@ -7,32 +7,34 @@ import { money, reason, UNAVAILABLE } from "@/lib/format";
 import { Button, Card, Field, Notice } from "./ui";
 
 interface Result { tracked?: string | null; reason?: string | null; status?: string; retailer?: string; title?: string; variant_label?: string; variants?: { key: string; label: string; amountCents: number | null }[]; latest?: { status: string; amount_cents: number; currency: string } | null }
-type Preview = { id: string; status: string; result: Result | null };
+type Preview = { id: string; status: string; result: Result | null; running?: boolean };
 
 /** Paste a link and it is tracked. What the first look shows is told in one plain message. */
 export function TrackLink({ target, compact }: { target?: { id: string; name: string }; compact?: boolean }) {
   const router = useRouter(), form = useRef<HTMLFormElement>(null);
-  const [url, setUrl] = useState(""), [id, setId] = useState<string | null>(null), [r, setR] = useState<Result | null>(null), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const [url, setUrl] = useState(""), [id, setId] = useState<string | null>(null), [r, setR] = useState<Result | null>(null), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false), [paused, setPaused] = useState(false), [closed, setClosed] = useState<string | null>(null);
   const start = async (variant = "") => {
-    setBusy(true); setError(null); setR(null); setId(null);
-    const x = await trackLink(url, variant, target?.id).catch(() => ({ message: "We couldn't reach the server. Try again.", id: undefined }));
-    if (x.id) setId(x.id); else { setError(x.message ?? "Try again."); setBusy(false); }
+    setBusy(true); setPaused(false); setClosed(null); setError(null); setR(null); setId(null);
+    const x = await trackLink(url, variant, target?.id).catch(() => ({ message: "We couldn't reach the server. Try again.", id: undefined, closed: undefined }));
+    if (x.closed) { setClosed(x.closed); setBusy(false); } else if (x.id) setId(x.id); else { setError(x.message ?? "Try again."); setBusy(false); }
   };
   useEffect(() => {
     if (!id) return; let stop = false; const began = Date.now();
     const poll = async () => {
       const d = await fetch(`/api/previews/${id}`).then((x) => (x.ok ? (x.json() as Promise<Preview>) : null)).catch(() => null); if (stop) return;
       if (d && d.status !== "pending") { setR(d.result ?? {}); setBusy(false); router.refresh(); return; }
-      if (Date.now() - began > 150_000) { setError("We haven't opened this page yet. Price checks may be paused. It stays in the queue, and appears in your list when it has been read."); setBusy(false); return; }
+      if (d?.running === false) { setPaused(true); setBusy(false); router.refresh(); return; }
+      if (Date.now() - began > 150_000) { setError("We haven't opened this page yet. Price checks may be paused. It is on your dashboard, and the product appears there once we've read the page."); setBusy(false); return; }
       setTimeout(poll, 1500);
     }; void poll(); return () => { stop = true; };
   }, [id, router]);
   const options = (r?.variants ?? []).filter((v) => v.label), choose = options.length > 1 && !r?.tracked && ["variant_required", "variant_not_found"].includes(r?.reason ?? "");
   const l = r?.latest, name = r?.title ?? "This product", page = r?.tracked ? <Link href={`/products/${r.tracked}`} className="font-semibold underline">Open the product</Link> : null;
-  return <Card><form ref={form} onSubmit={(e: FormEvent) => { e.preventDefault(); void start(); }} className="flex flex-col gap-3 sm:flex-row sm:items-end"><div className="flex-1"><Field label="Product link"><input className="field" type="text" inputMode="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://www.store.com.au/product" required maxLength={2000} /></Field></div><Button type="submit" disabled={busy} aria-busy={busy}>{busy ? "Opening the page…" : target ? "Add this store" : "Track price"}</Button></form>
+  return <Card><form ref={form} onSubmit={(e: FormEvent) => { e.preventDefault(); void start(); }} className="flex flex-col gap-3 sm:flex-row sm:items-end"><div className="flex-1"><Field label="Product link"><input className="field" type="text" inputMode="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://www.store.com.au/product" required maxLength={2000} /></Field></div><Button type="submit" disabled={busy} aria-busy={busy}>{busy ? "Checking…" : target ? "Add this store" : "Track price"}</Button></form>
     {!compact && <p className="mt-2 text-sm text-muted">Paste the page of one product from any online store.</p>}
     <div aria-live="polite" className="mt-4 space-y-4 empty:hidden">
-      {busy && <Notice>We&apos;re opening the page and looking for the price. This can take up to a minute.</Notice>}{error && <Notice tone="bad">{error}</Notice>}
+      {closed && <Notice tone="warn"><p className="font-semibold">We can&apos;t check prices at {closed}.</p><p>This store doesn&apos;t allow automatic price checks, so nothing was added. Paste the same product from another store.</p></Notice>}
+      {busy && <Notice>We&apos;re looking for the price. This can take up to a minute.</Notice>}{paused && <Notice tone="warn"><p className="font-semibold">Your link is saved, but price checks aren&apos;t running right now.</p><p>We haven&apos;t opened the page yet. We&apos;ll open it when checks start again, and the product then appears in your list.</p></Notice>}{error && <Notice tone="bad">{error}</Notice>}
       {r && (l?.status === "confirmed" && r.tracked ? <Notice tone="ok"><p className="font-semibold">Monitoring has started. {name} is {l.currency === "AUD" ? money(l.amount_cents) : `${l.currency} ${(l.amount_cents / 100).toFixed(2)}`} at {r.retailer}.</p>{l.currency !== "AUD" && <p>This price isn&apos;t in Australian dollars, so price alerts won&apos;t work for it.</p>}<p>{page}</p></Notice>
         : r.tracked && UNAVAILABLE.includes(r.reason ?? "") ? <Notice tone="warn"><p className="font-semibold">Automatic monitoring isn&apos;t available at {r.retailer ?? "this store"}.</p><p>{reason(r.reason)} We&apos;ve kept the product in your list, without monitoring. {page} to look for another store.</p></Notice>
         : r.tracked ? <Notice><p className="font-semibold">Verification pending.</p><p>{l ? `We saw ${money(l.amount_cents)}, but can't confirm it yet.` : reason(r.reason)} We&apos;ll keep checking, and monitoring starts once a price is confirmed. {page}</p></Notice>

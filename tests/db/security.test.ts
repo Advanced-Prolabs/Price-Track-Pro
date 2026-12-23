@@ -24,6 +24,29 @@ describe("tenant isolation", () => {
     expect((await bob.client.from(t).select("*").eq(key, owner)).data ?? []).toEqual([]);
     expect((await anon().from(t).select("*")).data ?? []).toEqual([]);
   });
+  it("never shows a customer who on our staff entered a price, or their notes", async () => {
+    await db.query(`insert into price_observations (listing_id, retailer_id, status, amount_cents, currency, method, source_url, reviewed_by, channel, provenance) values ($1, $2, 'confirmed', 100, 'AUD', 'human', 'https://x.example/', $3, 'human', '{"note":"private"}')`, [listing.listingId, listing.retailerId, bob.id]);
+    const read = (cols: string) => alice.client.from("price_observations").select(cols).eq("listing_id", listing.listingId);
+    expect((await read("amount_cents,status,channel,observed_at")).data?.length).toBeGreaterThan(0);
+    for (const c of ["*", "provenance", "reviewed_by", "provenance->note"]) { const r = await read(c); expect(r.error?.code, c).toBe("42501"); expect(r.data).toBeNull(); }
+    expect((await alice.client.from("price_observations").select("id").not("reviewed_by", "is", null)).error?.code).toBe("42501");
+  });
+  it("says whether checks are running to customers only", async () => {
+    await db.query(`delete from worker_heartbeats`); expect((await alice.client.rpc("checks_running")).data).toBe(false);
+    await db.query(`insert into worker_heartbeats (worker_id, kind, started_at, last_seen_at) values ('t', 'tracker', now(), now())`); expect((await alice.client.rpc("checks_running")).data).toBe(true);
+    await db.query(`update worker_heartbeats set last_seen_at = now() - interval '3 minutes'`); expect((await alice.client.rpc("checks_running")).data).toBe(false); await db.query(`delete from worker_heartbeats`);
+    expect((await anon().rpc("checks_running")).error).toBeTruthy();
+  });
+  it("names a switched-off store at once, and ends a link that nobody opened for an hour", async () => {
+    const check = async (u: string) => (await alice.client.rpc("store_check", { p_url: u })).data; await db.query(`delete from worker_heartbeats`);
+    expect(await check("https://www.jbhifi.com.au/products/x")).toEqual({ open: false, store: "JB Hi-Fi" }); expect(await check("https://www.thegoodguys.com.au/x")).toEqual({ open: true, store: "The Good Guys" }); expect(await check("https://shop.unknown-store.com.au/x")).toEqual({ open: true, store: null });
+    const paste = async (u: U) => (await u.client.rpc("track_link", { p_url: "https://www.thegoodguys.com.au/waiting" })).data as string, state = async (id: string) => (await db.query(`select v.status, v.result ->> 'reason' as reason, j.status as job from url_previews v join monitoring_jobs j on j.preview_id = v.id where v.id = $1`, [id])).rows[0];
+    const old = await paste(alice), fresh = await paste(alice), his = await paste(bob); await db.query(`update url_previews set created_at = now() - interval '61 minutes' where id = any ($1)`, [[old, his]]);
+    await db.query(`insert into worker_heartbeats (worker_id, kind, started_at, last_seen_at) values ('t', 'tracker', now(), now())`); expect((await alice.client.rpc("close_waiting_links")).data).toBe(0); await db.query(`delete from worker_heartbeats`);
+    expect((await alice.client.rpc("close_waiting_links")).data).toBe(1); expect(await state(old)).toEqual({ status: "failed", reason: "worker_unavailable", job: "cancelled" }); expect((await state(fresh)).status).toBe("pending"); expect((await state(his)).status).toBe("pending");
+    expect((await bob.client.rpc("dismiss_link", { p_preview: fresh })).error?.message).toBe("not_found"); expect((await alice.client.rpc("dismiss_link", { p_preview: fresh })).error).toBeNull(); expect(await state(fresh)).toMatchObject({ status: "rejected", job: "cancelled" }); await bob.client.rpc("dismiss_link", { p_preview: his });
+    for (const f of ["store_check", "close_waiting_links"]) expect((await anon().rpc(f, f === "store_check" ? { p_url: "https://x.com.au/" } : {})).error, f).toBeTruthy();
+  });
   it("blocks changes to another customer's data", async () => {
     await bob.client.from("monitored_products").update({ name: "hacked" }).eq("id", monitor);
     await bob.client.from("monitored_products").delete().eq("id", monitor);

@@ -14,3 +14,21 @@ describe("redirects after sign-in", () => {
 describe("mobile numbers", () => {
   it("accepts Australian mobiles only", () => { for (const n of ["0412 345 678", "+61 412 345 678", "61412345678"]) expect(auMobile(n)).toBe("+61412345678"); for (const n of ["02 9999 9999", "+1 415 555 0100", "1234"]) expect(auMobile(n)).toBeNull(); });
 });
+
+describe("pasted links", () => {
+  it("shows one line for a link pasted several times, and says what it came to last", async () => {
+    const { latestLinks, linkKey, linkName } = await import("../src/lib/links"), u = "https://www.thegoodguys.com.au/delonghi-ecam45086t", row = (id: string, url: string, status: "pending" | "failed" | "accepted", at: string) => ({ id, url, status, variant_key: "", result: null, created_at: at });
+    expect(linkKey(`${u}?utm_source=google&gclid=1`)).toBe(linkKey(u)); expect(linkKey(`${u}-x`)).not.toBe(linkKey(u));
+    expect(latestLinks([row("1", u, "failed", "2026-12-23T00:01"), row("2", `${u}?utm_source=google`, "accepted", "2026-12-23T00:03"), row("3", "https://a.com.au/lamp", "pending", "2026-12-23T00:02")]).map((r) => r.id)).toEqual(["2", "3"]);
+    expect(linkName(u)).toBe("thegoodguys.com.au, delonghi ecam45086t"); expect(linkName("not a link")).toBe("not a link");
+  });
+});
+
+describe("the price checker for a person's own computer", () => {
+  it("accepts only this project's Session pooler address, and keeps any password whole", async () => {
+    const { databaseAddress } = await import("../../../scripts/checker/checker.mjs") as { databaseAddress: (a: string, p: string) => { url?: string; problem?: string } }, host = "aws-1-ap-southeast-2.pooler.supabase.com", user = "postgres.xufmvbwxnzjqgwgolufk";
+    for (const shown of [`postgresql://${user}:[YOUR-PASSWORD]@${host}:5432/postgres`, ` "postgres://${user}@${host}:5432/postgres" `]) { const u = new URL(databaseAddress(shown, "p@ss:/#%1").url!); expect([decodeURIComponent(u.password), u.username, u.host]).toEqual(["p@ss:/#%1", user, `${host}:5432`]); }
+    expect(databaseAddress(`postgresql://${user}:x@${host}:6543/postgres`, "x").problem).toMatch(/Session pooler/); expect(databaseAddress("postgresql://postgres:x@db.xufmvbwxnzjqgwgolufk.supabase.co:5432/postgres", "x").problem).toMatch(/Session pooler/);
+    expect(databaseAddress(`postgresql://postgres.other:x@${host}:5432/postgres`, "x").problem).toMatch(/another/); expect(databaseAddress("my password", "x").problem).toMatch(/isn't a database address/);
+  });
+});
