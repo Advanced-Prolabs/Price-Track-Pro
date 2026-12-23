@@ -1,0 +1,56 @@
+# Everything Render would run, on one computer with Docker Desktop. Same Dockerfiles, no open ports.
+# "Start price checker.cmd" uses this file. See docs/runbooks/deployment.md.
+name: ptp-checker
+services:
+  # Opens store pages, so it never gets the database address.
+  reader:
+    build: { context: .., dockerfile: apps/extractor/Dockerfile }
+    image: ptp-checker-reader
+    restart: unless-stopped
+    init: true
+    shm_size: 1gb
+    mem_limit: 2g
+    # Docker's own profile blocks Chromium's sandbox. This is Playwright's published one, which allows it.
+    security_opt: ["seccomp:./seccomp.json", "no-new-privileges:true"]
+    cap_drop: [ALL]
+    environment:
+      PORT: "8080"
+      BROWSER_SLOTS: "2"
+      CHROMIUM_SANDBOX: "true"
+      BOT_INFO_URL: https://price-track-pro-web.vercel.app/bot
+      EXTRACTOR_TOKEN_FILE: /token/value
+    volumes: ["token:/token:ro"]
+    healthcheck: { test: [CMD, node, -e, "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"], interval: 15s, timeout: 5s, retries: 4, start_period: 60s, start_interval: 2s }
+    logging: &logging { driver: json-file, options: { max-size: 5m, max-file: "3" } }
+  tracker:
+    build: &worker { context: .., dockerfile: apps/worker/Dockerfile }
+    image: ptp-checker-tracker
+    restart: unless-stopped
+    init: true
+    mem_limit: 512m
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    # Lets a check that has started finish.
+    stop_grace_period: 130s
+    depends_on: { reader: { condition: service_healthy } }
+    # Email and SMS settings, when those accounts exist. The names are the same as on Render.
+    env_file: [{ path: "${ALERTS_FILE:-./alerts.env}", required: false }]
+    environment:
+      PORT: "8081"
+      APP_VERSION: docker
+      APP_URL: https://price-track-pro-web.vercel.app
+      EXTRACTOR_URL: http://reader:8080
+      EXTRACTOR_TOKEN_FILE: /token/value
+      DATABASE_URL_FILE: /database/url
+    volumes: ["token:/token:ro", "database:/database:ro"]
+    healthcheck: { test: [CMD, node, -e, "fetch('http://127.0.0.1:8081/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"], interval: 15s, timeout: 5s, retries: 4, start_period: 30s, start_interval: 2s }
+    logging: *logging
+  # Asks for the database address once, then ends.
+  setup:
+    build: *worker
+    image: ptp-checker-tracker
+    profiles: [setup]
+    user: "0"
+    command: [node, dist/setup.js]
+    volumes: ["token:/token", "database:/database"]
+volumes: { token: {}, database: {} }

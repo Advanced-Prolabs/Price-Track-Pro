@@ -26,7 +26,7 @@ describe("pasted links", () => {
 
 describe("the price checker for a person's own computer", () => {
   it("accepts only this project's Session pooler address, and keeps any password whole", async () => {
-    const { databaseAddress } = await import("../../../scripts/checker/checker.mjs") as { databaseAddress: (a: string, p: string) => { url?: string; problem?: string } }, host = "aws-1-ap-southeast-2.pooler.supabase.com", user = "postgres.xufmvbwxnzjqgwgolufk";
+    const { databaseAddress } = await import("../../worker/src/connect"), host = "aws-1-ap-southeast-2.pooler.supabase.com", user = "postgres.xufmvbwxnzjqgwgolufk";
     for (const shown of [`postgresql://${user}:[YOUR-PASSWORD]@${host}:5432/postgres`, ` "postgres://${user}@${host}:5432/postgres" `]) { const u = new URL(databaseAddress(shown, "p@ss:/#%1").url!); expect([decodeURIComponent(u.password), u.username, u.host]).toEqual(["p@ss:/#%1", user, `${host}:5432`]); }
     expect(databaseAddress(`postgresql://${user}:x@${host}:6543/postgres`, "x").problem).toMatch(/Session pooler/); expect(databaseAddress("postgresql://postgres:x@db.xufmvbwxnzjqgwgolufk.supabase.co:5432/postgres", "x").problem).toMatch(/Session pooler/);
     expect(databaseAddress(`postgresql://postgres.other:x@${host}:5432/postgres`, "x").problem).toMatch(/another/); expect(databaseAddress("my password", "x").problem).toMatch(/isn't a database address/);
