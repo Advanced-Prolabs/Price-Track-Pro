@@ -29,8 +29,9 @@ export async function knowledgeOf(db: Db, retailerId: string): Promise<{ saved: 
 /** The store said no. All its pages wait, a person is told, and after three refusals in a row checks stop until someone decides. */
 export async function refused(tx: Db, retailerId: string, reason: FailureReason | null, retryAfter: number | null, url: string): Promise<void> {
   if (!REFUSALS.includes(reason)) return;
-  const secs = reason === "rate_limited" ? Math.max(retryAfter ?? 3600, 600) : 86_400;
-  await tx.query(`update retailer_access_policies set blocked_until = greatest(blocked_until, now() + make_interval(secs => $2)) where retailer_id = $1`, [retailerId, secs]);
+  // Each store has its own wait, and it doubles while the store keeps refusing. A wait the store itself gives is never shortened.
+  await tx.query(`update retailer_access_policies ap set blocked_until = greatest(ap.blocked_until, now() + case when $2 then make_interval(secs => $3) else least(make_interval(hours => ap.cooldown_hours) * power(2, least(ra.refusals, 3)), interval '30 days') end)
+    from retailer_adapters ra where ra.retailer_id = ap.retailer_id and ap.retailer_id = $1`, [retailerId, reason === "rate_limited", Math.max(retryAfter ?? 3600, 600)]);
   await tx.query(`insert into security_events (kind, severity, detail) values ('retailer_refused_access', 'warning', $1)`, [JSON.stringify({ retailer_id: retailerId, reason })]);
   if (reason === "rate_limited") return;
   const n = (await tx.query(`update retailer_adapters set refusals = refusals + 1 where retailer_id = $1 returning refusals`, [retailerId])).rows[0]?.refusals ?? 0;

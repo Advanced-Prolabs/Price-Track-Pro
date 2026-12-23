@@ -20,7 +20,7 @@ const NAMES: Record<Exclude<keyof FeedMapping, "items">, string[]> = {
 export const MAX_ITEMS = 200_000;
 
 export function parseFeed(text: string, format: FeedFormat, mapping: FeedMapping = {}, currency: Currency | null = null): FeedResult {
-  const problems: string[] = []; let rows: Record<string, unknown>[] = [];
+  const problems: string[] = []; let rows: Record<string, unknown>[];
   try { rows = format === "csv" ? csv(text) : format === "xml" ? xml(text) : json(text, mapping.items); } catch (e) { return { items: [], skipped: 0, problems: [`the file could not be read: ${(e as Error).message}`.slice(0, 200)] }; }
   if (!rows.length) problems.push("the file has no products");
   if (rows.length > MAX_ITEMS) { problems.push(`only the first ${MAX_ITEMS} products were read`); rows = rows.slice(0, MAX_ITEMS); }

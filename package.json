@@ -14,6 +14,7 @@
     "dev:extractor": "pnpm --filter @ptp/extractor dev",
     "dev:worker": "pnpm --filter @ptp/worker dev",
     "typecheck": "pnpm -r typecheck",
+    "lint": "eslint . --max-warnings 0",
     "test": "vitest run --project engine --project extractor --project web",
     "test:db": "vitest run --project db --project worker",
     "test:e2e": "pnpm --filter @ptp/web test:e2e",
@@ -22,14 +23,18 @@
     "admin:bootstrap": "tsx scripts/bootstrap-admin.ts"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@supabase/supabase-js": "^2.121.0",
     "@types/node": "^22.0.0",
     "@types/pg": "^8.20.0",
     "esbuild": "^0.28.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "pg": "^8.20.0",
     "supabase": "3.7.0",
     "tsx": "^4.23.0",
     "typescript": "~5.9.3",
+    "typescript-eslint": "^8.77.0",
     "vitest": "^5.1.2"
   }
 }

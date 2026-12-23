@@ -58,16 +58,18 @@ export function chooseProfile(i: ScheduleInput): { profile: ProfileCode; why: st
 export function planNextCheck(i: ScheduleInput, jitter: () => number = Math.random): Plan {
   const { profile, why } = chooseProfile(i), pr = i.profiles ?? DEFAULT_PROFILES;
   const asked = Math.max(i.requestedMinutes, i.policyMinutes);
+  // Near capacity every page waits longer, so the tracker slows down evenly instead of falling behind.
+  const ease = (i.load ?? 0) > 1 ? 4 : (i.load ?? 0) > 0.8 ? 2 : 1;
   const spread = (m: number) => Math.round(m * (0.95 + jitter() * 0.1));
   const say = (minutes: number, w = why): Plan => ({ minutes: Math.round(minutes), profile, why: w });
   if (i.reason === "rate_limited") return say(Math.max(asked, Math.ceil((i.retryAfterSeconds ?? 3600) / 60)) * 2 ** Math.min(i.consecutiveFailures, 4), "the store asked us to slow down");
-  if (i.status === "blocked") return say(Math.max(asked, 1440), "the store refused, so we wait a day"); // After three refusals a person decides.
+  if (i.status === "blocked") return say(Math.max(asked, 1440), "the store refused, so we wait"); // After three refusals a person decides.
   if (i.needsRecheck) return say(Math.max(i.policyMinutes, 5), "an unusual price needs a second look");
   if (i.status === "extraction_failed" || i.status === "product_unavailable") return say(Math.min(7 * 1440, spread(asked * 2 ** Math.min(i.consecutiveFailures, 5))), i.status === "product_unavailable" ? "unavailable at the store" : "waiting longer after a failed check");
   // Faster than the customers asked, but only when something is happening, and never past their plan or the store's limit.
   const floor = Math.max(i.policyMinutes, Math.min(i.planMinutes ?? i.requestedMinutes, i.requestedMinutes));
   if (profile !== "standard") { const m = Math.max(floor, Math.min(asked, pr[profile])); return say(Math.max(floor, spread(m))); }
-  return say(Math.max(asked, spread(asked)));
+  return say(Math.max(asked * ease, spread(asked * ease)), ease > 1 ? `${why}, slowed because checks are near capacity` : why);
 }
 /** Minutes until the next check. Never shorter than the retailer allows. */
 export const nextCheckMinutes = (i: ScheduleInput, jitter?: () => number) => planNextCheck(i, jitter).minutes;

@@ -51,7 +51,7 @@ export class BrowserPool {
         headless, chromiumSandbox: this.o.sandbox, channel: this.o.channel,
         // Loopback goes through the proxy as well, where it is refused. WebRTC may not go around it.
         args: ["--proxy-bypass-list=<-loopback>", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-quic", "--disable-background-networking", "--disable-dev-shm-usage", "--js-flags=--max-old-space-size=512", ...this.o.extraArgs, ...(headless ? [] : [`--window-size=${VIEW.width},${VIEW.height + 90}`])],
-        proxy: { server: "http://per-context" }, ...(headless ? {} : { env: { ...process.env, DISPLAY: await this.screen() } as Record<string, string> }),
+        proxy: { server: "http://per-context" }, ...(headless || process.platform !== "linux" ? {} : { env: { ...process.env, DISPLAY: await this.screen() } as Record<string, string> }),
       });
       this.stats.launches++; this.stats.failuresInARow = 0; return b;
     } catch (e) { this.stats.failuresInARow++; throw crashed(`browser did not start: ${(e as Error).message.slice(0, 200)}`); }
@@ -84,8 +84,8 @@ export class BrowserPool {
     // A waiting page takes this slot over directly, so nobody can slip in between.
     return () => { if (!held) return; held = false; const next = this.waiting.shift(); if (next) next(); else this.active--; };
   }
-  newContext(browser: Browser, o: Pick<RenderOptions, "proxy" | "userAgent">): Promise<BrowserContext> {
-    return browser.newContext({ proxy: { server: o.proxy }, userAgent: o.userAgent, locale: "en-AU", timezoneId: "Australia/Sydney", viewport: VIEW, serviceWorkers: "block", acceptDownloads: false, permissions: [] });
+  newContext(browser: Browser, o: Pick<RenderOptions, "proxy" | "userAgent">, b = DEFAULT_CONFIG.browser): Promise<BrowserContext> {
+    return browser.newContext({ proxy: { server: o.proxy }, userAgent: o.userAgent, locale: b.locale, timezoneId: b.timezone, viewport: { width: b.width, height: b.height }, serviceWorkers: "block", acceptDownloads: false, permissions: [] });
   }
 
   async render(url: string, o: RenderOptions): Promise<Rendered> {
@@ -97,7 +97,9 @@ export class BrowserPool {
 
   private async run(url: string, o: RenderOptions): Promise<Rendered> {
     const timeout = o.timeoutMs ?? 30_000, cfg = o.config ?? DEFAULT_CONFIG, started = Date.now();
-    const ctx = await this.get().then((b) => this.newContext(b, o)).catch((e) => { throw (e as { crash?: boolean }).crash ? e : crashed("browser stopped"); });
+    // A visible window is opened for this page alone. Everything after this line is the same for both.
+    const own = cfg.browser.visible ? await this.launch(false) : null;
+    const ctx = await (own ? Promise.resolve(own) : this.get()).then((b) => this.newContext(b, o, cfg.browser)).catch((e) => { throw (e as { crash?: boolean }).crash ? e : crashed("browser stopped"); });
     let hard: NodeJS.Timeout | undefined;
     try {
       await o.jar?.fill(ctx, url);
@@ -133,7 +135,7 @@ export class BrowserPool {
     } catch (e) {
       if (!(e instanceof FetchError) && /crash|closed|disconnected/i.test((e as Error).message)) throw crashed("browser stopped");
       throw e;
-    } finally { clearTimeout(hard); await ctx.close().catch(() => {}); }
+    } finally { clearTimeout(hard); await ctx.close().catch(() => {}); await own?.close().catch(() => {}); }
   }
 }
 

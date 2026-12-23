@@ -45,7 +45,7 @@ const SPEC = /^(\d+(\.\d+)?(GB|TB|MB|L|ML|KG|G|W|KW|V|HZ|MM|CM|M|INCH|IN|K|MP|MA
 /** Finds a manufacturer model number in a title, e.g. "ECAM45086T". Skips sizes and specifications. */
 export function modelFromTitle(title: string | null): string | null {
   if (!title) return null;
-  const tokens = title.split(/[\s,()|\[\]]+/).map((t) => t.replace(/^[^\w]+|[^\w]+$/g, "")).filter(Boolean);
+  const tokens = title.split(/[\s,()|[\]]+/).map((t) => t.replace(/^[^\w]+|[^\w]+$/g, "")).filter(Boolean);
   const good = tokens.filter((t) => {
     const n = t.toUpperCase().replace(/[^A-Z0-9]/g, "");
     return n.length >= 5 && n.length <= 24 && /[A-Z]/.test(n) && (n.match(/\d/g)?.length ?? 0) >= 2 && !SPEC.test(n);

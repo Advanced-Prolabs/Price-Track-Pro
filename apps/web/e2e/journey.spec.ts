@@ -32,7 +32,7 @@ test("a shopper signs up, tracks a product at two stores and is told when it get
   await expect(page.getByText(/Monitoring has started\..*\$249/)).toBeVisible({ timeout: 60_000 }); await shot("tracked"); await page.getByRole("link", { name: "Open the product" }).click();
   await page.getByLabel("Name", { exact: true }).fill("Hammer drill"); await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Hammer drill", exact: true })).toBeVisible();
-  expect((await db.query(`select interval_minutes as n from monitored_products where name = 'Hammer drill' order by created_at desc limit 1`)).rows[0].n).toBe(5);
+  expect((await db.query(`select interval_minutes as n from monitored_products where name = 'Hammer drill' order by created_at desc limit 1`)).rows[0].n).toBe(360);
 
   await page.getByRole("link", { name: "Add another store" }).click();
   await page.getByLabel("Product link").fill("https://fixture-hardware.com.au/drill"); await page.getByRole("button", { name: "Add this store" }).click();

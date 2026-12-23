@@ -132,3 +132,13 @@ describe("cookies that last", () => {
     expect(title(await open("/late-cookies", { keepSnapshot: true }))).toBe("remembered");
   });
 });
+
+describe("a store's own browser settings", () => {
+  it("changes window, language and time zone, but never our name, hidden or in a visible window", async () => {
+    const { unpackSnapshot } = await import("../src/snapshot");
+    for (const visible of process.env.CI || process.platform !== "linux" || (await import("node:child_process")).spawnSync("which", ["Xvfb"]).status !== 0 ? [false] : [false, true]) {
+      const saved = { config: { browser: { width: 800, height: 700, locale: "en-NZ", timezone: "Pacific/Auckland", visible } }, revision: 1, approved: true }, r = await open("/about-me", { saved, keepSnapshot: true }), html = unpackSnapshot(r.insight!.snapshot!).html;
+      expect(/<title>(.*?)<\/title>/.exec(html)![1]).toBe("800x700 en-NZ Pacific/Auckland PriceTrackPro"); expect(brief(r)).toMatchObject({ status: "confirmed", cents: 24900 });
+    }
+  });
+});

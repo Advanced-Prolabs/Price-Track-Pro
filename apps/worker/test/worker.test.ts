@@ -51,11 +51,14 @@ describe("recording prices", () => {
   });
 });
 
-describe("checking every five minutes", () => {
-  it("plans the next check five minutes on, and writes an unchanged price once", async () => {
+describe("how often a page is checked", () => {
+  it("follows the plan and the store, and writes an unchanged price once", async () => {
     const u = await makeUser({ plan: "basic" }), l = await makeListing({ cents: null }); await watch(u.id, [l.listingId], null, 5);
     for (let i = 0; i < 4; i++) await check(l.listingId, reading(100000));
-    expect(await one(`select round(extract(epoch from next_check_at - last_checked_at) / 60)::int as mins, last_confirmed_at = last_checked_at as fresh from product_listings where id = $1`, l.listingId)).toEqual({ mins: 5, fresh: true });
+    expect(await one(`select round(extract(epoch from next_check_at - last_checked_at) / 60)::int as mins, last_confirmed_at = last_checked_at as fresh from product_listings where id = $1`, l.listingId)).toEqual({ mins: expect.toSatisfy((m: number) => m >= 360 && m <= 378), fresh: true });
+    const wait = async (plan: string, store: number) => { const u = await makeUser({ plan }), l = await makeListing({ cents: null }); await db.query(`update retailer_access_policies set min_interval_minutes = $2 where retailer_id = $1`, [l.retailerId, store]); await watch(u.id, [l.listingId], null, 5); await check(l.listingId, reading(100000)); return (await one(`select round(extract(epoch from next_check_at - last_checked_at) / 60)::int as m from product_listings where id = $1`, l.listingId)).m; };
+    // Up to 5% is added, so pages aren't read in step.
+    for (const [plan, store, least] of [["premium", 60, 60], ["premium", 5, 15], ["pro", 120, 120]] as const) { const m = await wait(plan, store); expect(m).toBeGreaterThanOrEqual(least); expect(m).toBeLessThanOrEqual(Math.ceil(least * 1.05)); } await db.query(`update retailer_access_policies set min_interval_minutes = 60 where retailer_id = $1`, [l.retailerId]);
     expect(await count(`select 1 from price_observations where listing_id = $1`, l.listingId)).toBe(1);
     await check(l.listingId, reading(95000)); await check(l.listingId, reading(95000, { stock: "out_of_stock" })); expect(await count(`select 1 from price_observations where listing_id = $1`, l.listingId)).toBe(3);
     await db.query(`update price_observations set observed_at = observed_at - interval '7 hours' where listing_id = $1`, [l.listingId]); await check(l.listingId, reading(95000, { stock: "out_of_stock" })); expect(await count(`select 1 from price_observations where listing_id = $1`, l.listingId)).toBe(4);
@@ -67,6 +70,16 @@ describe("checking every five minutes", () => {
   it("still tells a customer whose new alert already holds", async () => {
     const u = await makeUser({ plan: "pro" }), l = await makeListing({ cents: null }), m = await watch(u.id, [l.listingId]); await check(l.listingId, reading(100000)); await rule(m, "price_below", { threshold_cents: 110000 });
     await check(l.listingId, reading(100000)); await check(l.listingId, reading(100000)); expect(await count(`select 1 from alerts where user_id = $1`, u.id)).toBe(1);
+  });
+  it("waits longer each time a store refuses, starting from that store's own setting", async () => {
+    const l = await makeListing({ cents: null }), hours = async () => Math.round((await one(`select extract(epoch from blocked_until - now()) / 3600 as h from retailer_access_policies where retailer_id = $1`, l.retailerId)).h);
+    await db.query(`update retailer_access_policies set cooldown_hours = 6, blocked_until = null where retailer_id = $1`, [l.retailerId]); await db.query(`update retailer_adapters set refusals = 0 where retailer_id = $1`, [l.retailerId]); const no = reading(null, { status: "blocked", reason: "access_denied" });
+    for (const h of [6, 12]) { await check(l.listingId, no); expect(await hours()).toBe(h); await db.query(`update retailer_access_policies set blocked_until = null where retailer_id = $1`, [l.retailerId]); }
+    await db.query(`update retailer_access_policies set cooldown_hours = 24 where retailer_id = $1`, [l.retailerId]); await db.query(`update retailer_adapters set refusals = 0 where retailer_id = $1`, [l.retailerId]);
+  });
+  it("says what kind of price was seen", async () => {
+    const l = await makeListing({ cents: null }); await check(l.listingId, reading(100000)); await check(l.listingId, reading(90000, { originalCents: 100000 })); await check(l.listingId, reading(null));
+    expect((await db.query(`select price_type from price_observations where listing_id = $1 order by observed_at`, [l.listingId])).rows.map((r) => r.price_type)).toEqual(["regular", "promotional", null]);
   });
   it("keeps a longer wait that the store publishes", async () => {
     const l = await makeListing({ cents: null }), j = await job(l.listingId); await runJob(db, j, async (q) => ({ ...(await say(reading(100000))(q)), insight: { crawlDelay: 45, structure: null, readiness: null, browserMs: 0, requests: 1, bytes: 1, shot: null, snapshot: null, proposal: null, test: null } as never }));
@@ -80,7 +93,7 @@ describe("tracking any link", () => {
     const j = (await db.query(`update monitoring_jobs set status = 'running', attempts = 2 where preview_id = $1 returning *`, [data])).rows[0]; await runJob(db, j, ex); return one(`select * from url_previews where id = $1`, data);
   };
   const site = () => `shop${Math.random().toString(36).slice(2, 9)}.com`;
-  const state = (m: string) => one(`select mp.name, l.current_cents, l.last_status, l.last_reason, r.name as store, l.next_check_at < now() + interval '6 minutes' as soon from monitored_products mp join monitored_listings ml on ml.monitored_product_id = mp.id join product_listings l on l.id = ml.listing_id join retailers r on r.id = l.retailer_id where mp.id = $1`, m);
+  const state = (m: string) => one(`select mp.name, l.current_cents, l.last_status, l.last_reason, r.name as store, l.next_check_at < now() + interval '61 minutes' as soon from monitored_products mp join monitored_listings ml on ml.monitored_product_id = mp.id join product_listings l on l.id = ml.listing_id join retailers r on r.id = l.retailer_id where mp.id = $1`, m);
   it("follows a page at a store nobody has added, with no second step", async () => {
     const u = await makeUser({ trial: true }), s = site(), v = await track(u, `https://www.${s}/p/hammer-drill?utm_source=x`, say(reading(24900))); expect(v.status).toBe("accepted"); expect(v.result.tracked).toBe(v.monitored_id);
     expect(await state(v.monitored_id)).toEqual({ name: "Makita DHP484T Drill", current_cents: 24900, last_status: "confirmed", last_reason: null, store: s, soon: true });
