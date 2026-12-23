@@ -46,6 +46,11 @@ describe("a price that a customer captured", () => {
     await expect(watch(other.id, [c.listing])).rejects.toThrow("not_found");
     const d = await capture(other, { sku: s, name, cents: 45600 }); expect(d.listing).not.toBe(c.listing); expect(d.listingRow.current_cents).toBe(45600); expect((await one(`select current_cents from product_listings where id = $1`, c.listing)).current_cents).toBe(12300);
   });
+  it("is never opened by our own browser or changed by hand, even where we may visit the store", async () => {
+    const u = await customer(), c = await capture(u, { sku: sku() }), boss = await makeAdmin("super_admin"); await db.query(`update retailer_access_policies set access = 'unreviewed' where retailer_id = $1`, [store]);
+    for (const [fn, args] of [["admin_start_diagnosis", { p_url: c.listingRow.url, p_visible: null }], ["admin_open_browser", { p_retailer: store, p_url: c.listingRow.url, p_task: null }], ["admin_record_price", { p_cents: 100, p_stock: null }]] as const) expect((await boss.client.rpc(fn, { ...args, p_listing: c.listing, p_reason: "look closer" })).error?.message, fn).toBe("not_found");
+    expect(await all(`select 1 from monitoring_jobs`)).toHaveLength(0);
+  });
   it("finds the shared product, and takes over a page that automatic checks can't open", async () => {
     const u = await customer(), s = sku(), page = madePage({ sku: s, name: `Makita DHP${s}T Drill` }), shared = await makeListing({ url: page.url, name: `Makita DHP${s}T Drill`, cents: 90000, retailer: STORE }); await db.query(`insert into product_identifiers values ('gtin', '09312432029001', $1) on conflict do nothing`, [shared.productId]);
     const m = await watch(u.id, [shared.listingId], shared.productId); await u.client.from("monitoring_rules").insert({ monitored_product_id: m, type: "price_below", scope: "listing", listing_id: shared.listingId, threshold_cents: 100 });
@@ -105,7 +110,7 @@ describe("what everyone shares about a store", () => {
   it("proves reading rules on several products before they help, and holds no price", async () => {
     const u = await customer(); await capture(u, { sku: sku() }); const first = await one(`select * from capture_profiles where retailer_id = $1`, store); expect(first).toMatchObject({ revision: 1, status: "learning" }); expect(first.config.selectors.length + first.config.dataPaths.length).toBeGreaterThan(0);
     await capture(u, { sku: sku(), cents: 5500 }); expect((await one(`select status from capture_profiles where retailer_id = $1`, store)).status).toBe("learning"); await capture(await customer(), { sku: sku(), cents: 6600 }); expect((await one(`select status from capture_profiles where retailer_id = $1`, store)).status).toBe("validated");
-    const shared = JSON.stringify([await all(`select * from capture_profiles`), await all(`select * from capture_endpoints`), await all(`select * from capture_endpoint_pages`)]); expect(shared).not.toMatch(/Makita|799|Samira|made-up-drill/); expect(shared).not.toContain(u.id);
+    const shared = JSON.stringify([await all(`select * from capture_profiles`), await all(`select * from capture_endpoints`), await all(`select * from capture_endpoint_pages`)]); expect(shared).not.toMatch(/Makita|\b799(00)?\b|Samira|made-up-drill/); expect(shared).not.toContain(u.id);
   });
   it("tells administrators when pages stop fitting the rules or the data moves", async () => {
     const u = await customer(); for (let i = 0; i < 3; i++) await capture(u, { sku: sku() }); await makeAdmin("operations").catch(() => null);

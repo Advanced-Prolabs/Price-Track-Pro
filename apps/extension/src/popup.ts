@@ -75,8 +75,14 @@ async function begin() {
   chrome.storage.session.onChanged.addListener((c) => { const s = c[keyOf(tab!.id)]?.newValue as State | undefined; if (s) render(s); });
   const old = (await chrome.storage.session.get(keyOf(tab.id)))[keyOf(tab.id)] as State | undefined;
   if (old && old.url === tab.url && old.step !== "failed") { info = null; return render(old); }
-  const r = await api<Info>(`?url=${encodeURIComponent(tab.url)}`).catch(() => null);
-  if (!r) return render({ step: "failed", url: tab.url, why: "offline" }); if (r.status === 401) return signedOut(); if (!r.ok) return render({ step: "failed", url: tab.url, why: r.data.error ?? "server" });
-  info = r.data; ready();
+  // Nothing about the page is sent before the customer agreed. Then only the store's name, and the address only at a store we know.
+  const at = new URL(tab.url); at.hash = at.username = at.password = "";
+  for (const [k, v] of [...at.searchParams]) if (v.length > 60 || /token|session|sid$|auth|code|key|mail|phone|user|customer|account|pass/i.test(k)) at.searchParams.delete(k);
+  for (const about of ["", `${at.origin}/`, at.href]) {
+    const r = await api<Info>(about && `?url=${encodeURIComponent(about)}`).catch(() => null);
+    if (!r) return render({ step: "failed", url: tab.url, why: "offline" }); if (r.status === 401) return signedOut(); if (!r.ok) return render({ step: "failed", url: tab.url, why: r.data.error ?? "server" });
+    info = r.data; if (!info.consent || about && !info.store) break;
+  }
+  ready();
 }
 void begin();

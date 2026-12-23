@@ -45,6 +45,10 @@ do $$ declare f record; src text; begin
     ('private.compatibility(uuid)', 'from public.product_listings where retailer_id = p_retailer)', 'from public.product_listings where retailer_id = p_retailer and owner_id is null)'),
     ('private.queue_tests(uuid,text[])', 'l.retailer_id = v.retailer_id and l.last_status', 'l.retailer_id = v.retailer_id and l.owner_id is null and l.last_status'),
     ('private.queue_check(uuid,integer)', 'ra.enabled where l.id = p_listing', 'ra.enabled where l.owner_id is null and l.id = p_listing'),
+    ('private.queue_human_price(uuid,integer,text,text)', 'from public.product_listings where id = p_listing)', 'from public.product_listings where id = p_listing and owner_id is null)'),
+    -- An administrator can't send our own browser to a customer's private page either.
+    ('public.admin_open_browser(uuid,text,uuid,uuid,text)', 'perform private.require(''operations.write''); why := private.reason(p_reason);', 'perform private.require(''operations.write''); why := private.reason(p_reason); if exists (select 1 from public.product_listings where id = p_listing and owner_id is not null) then raise exception ''not_found''; end if;'),
+    ('public.admin_start_diagnosis(text,uuid,boolean,text)', 'perform private.require(''operations.write''); why := private.reason(p_reason);', 'perform private.require(''operations.write''); why := private.reason(p_reason); if exists (select 1 from public.product_listings where id = p_listing and owner_id is not null) then raise exception ''not_found''; end if;'),
     ('public.store_check(text)', 'return jsonb_build_object(''open'', r.open or private.has_source(r.id), ''store'', r.name);', 'return jsonb_build_object(''open'', r.open or private.has_source(r.id), ''store'', r.name, ''assisted'', private.assisted_on(r.id));')) x(fn, old, new) loop
     src := replace(pg_get_functiondef(f.fn::regprocedure), chr(13), '');
     if strpos(src, f.old) = 0 then raise exception 'Unexpected version of %', f.fn; end if;

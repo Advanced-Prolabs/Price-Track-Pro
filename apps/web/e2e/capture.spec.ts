@@ -21,8 +21,10 @@ async function button(c: BrowserContext, tab: Page): Promise<Page> {
   const sw = c.serviceWorkers()[0] ?? (await c.waitForEvent("serviceworker")), at = new URL(sw.url()), s = await c.browser()!.newBrowserCDPSession(), send = s.send.bind(s) as unknown as (m: string, p: object) => Promise<{ targetInfos: { targetId: string; url: string }[] }>;
   const target = (await send("Target.getTargets", { filter: [{ type: "tab" }] })).targetInfos.find((t) => t.url === tab.url())!; await tab.bringToFront(); await send("Extensions.triggerAction", { id: at.host, targetId: target.targetId });
   const id = await sw.evaluate(async (url) => (await (globalThis as unknown as Chrome).chrome.tabs.query({})).filter((t) => t.url === url).at(-1)!.id, tab.url());
-  const p = await c.newPage(); await p.setViewportSize({ width: 320, height: 420 }); await p.addInitScript((t) => { const q = (globalThis as unknown as Chrome).chrome.tabs; q.query = async () => [await q.get(t)]; }, id); await p.goto(new URL("popup.html", at).href); return p;
+  const p = await c.newPage(); p.on("request", (r) => { const u = new URL(r.url()); if (u.pathname === "/api/capture" && r.method() === "GET") asked.push(u.searchParams.get("url")); }); await p.setViewportSize({ width: 320, height: 420 }); await p.addInitScript((t) => { const q = (globalThis as unknown as Chrome).chrome.tabs; q.query = async () => [await q.get(t)]; }, id); await p.goto(new URL("popup.html", at).href); return p;
 }
+/** What the small windows asked our website about, in order. */
+const asked: (string | null)[] = [];
 interface Tab { id: number; url: string }
 interface Chrome { chrome: { tabs: { query(q: object): Promise<Tab[]>; get(id: number): Promise<Tab> } } }
 const shot = (p: Page, name: string) => (process.env.SHOTS ? p.screenshot({ path: `${process.env.SHOTS}/${name}.png` }) : null);
@@ -36,11 +38,15 @@ test("a store that refuses us is followed through the customer's own browser", a
     expect(await page.getByRole("link", { name: "Open product" }).first().getAttribute("href")).toBe(SAW);
 
     const store = await c.newPage(); await store.goto(SAW); await expect(store.getByText("$259.00")).toBeVisible();
-    let pop = await button(c, store); await expect(pop.getByRole("heading", { name: "One thing first" })).toBeVisible(); await pop.close();
+    asked.length = 0; let pop = await button(c, store); await expect(pop.getByRole("heading", { name: "One thing first" })).toBeVisible(); await pop.close();
+    expect(asked, "nothing about the page before the agreement").toEqual([null]);
     await page.goto("/capture"); await shot(page, "setup"); await page.getByRole("button", { name: "I agree" }).click(); await expect(page.getByText("You agreed")).toBeVisible();
 
     pop = await button(c, store); await expect(pop.getByRole("button", { name: "Capture Product" })).toBeVisible(); await shot(pop, "popup-ready"); await pop.getByRole("button", { name: "Capture Product" }).click();
     await expect(pop.getByRole("heading", { name: "Is $259.00 the price?" })).toBeVisible({ timeout: 40_000 }); await shot(pop, "popup-ask"); await pop.getByRole("button", { name: "Yes, it's $259.00" }).click(); await expect(pop.getByRole("heading", { name: "$259.00 recorded" })).toBeVisible({ timeout: 30_000 }); await shot(pop, "popup-done"); await pop.close();
+
+    // A page that isn't at a store we know: we ask about the website, and never about the page.
+    const other = await c.newPage(); await other.goto("https://not-a-store.com.au/accounts/12345?token=abc"); asked.length = 0; pop = await button(c, other); await expect(pop.getByRole("heading", { name: "Add this product first" })).toBeVisible(); expect(asked).toEqual([null, "https://not-a-store.com.au/"]); await pop.close(); await other.close();
 
     const row = (await db.query(`select c.*, l.owner_id, l.current_cents, l.original_cents, l.stock, l.next_check_at from captures c join product_listings l on l.id = c.listing_id where c.user_id = $1`, [u.id])).rows; expect(row).toHaveLength(1);
     expect(row[0]).toMatchObject({ status: "recorded", owner_id: u.id, current_cents: 25900, original_cents: 29900, stock: "in_stock", next_check_at: null }); expect(row[0].requests).toBe(3);

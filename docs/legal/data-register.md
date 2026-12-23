@@ -22,9 +22,9 @@ Draft for legal review. This describes what the code does at commit `195f778`. U
 | Staff action log | `administrator_audit_logs` | Never. It cannot be changed. | Can include account number and old values. Do not write contact details to it. |
 | Security events | `security_events` | 24 months | None |
 | Use counters, which can include a mobile number | `private.rate_limits` | Daily job, 2 days | None |
-| Pages that customers captured, cleaned (`captures.page`) | `captures` | Daily job, 7 days (`capture_page_days`), or at once when the agreement is taken back | The clean-up is automatic and can miss a personal detail in ordinary text |
+| Pages that customers captured, cleaned (`captures.page`) | `captures` | Daily job, 7 days (`capture_page_days`), up to 14 days if still waiting to be read, or at once when the agreement is taken back | The clean-up is automatic and can miss a personal detail in ordinary text |
 | Record of each capture: person, store, time, result | `captures` | 365 days (`capture_log_days`), or account deleted | None |
-| Captured prices | `product_listings` with an `owner_id`, and their `price_observations` | Product removed or account deleted | Visible to that customer only |
+| Captured prices | `product_listings` with an `owner_id`, and their `price_observations` | Account deleted, or a daily job once the product is removed and 90 days have passed since the last capture | Visible to that customer, and to staff with `operations.read` |
 | Failed-page diagnostics (mostly not personal) | `extraction_diagnostics` | Daily job, 30 days | None |
 
 Shared price records (`products`, `product_listings`, `price_observations`, `price_history_aggregates`) hold no customer number, except for captured prices, which belong to one customer. The shared ones stay after an account is deleted.
