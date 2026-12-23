@@ -1,6 +1,6 @@
 // On Windows: node docker/check-start-file.mjs <built folder>. Runs the start file with a stand-in for docker that writes down each call.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -8,8 +8,10 @@ const folder = process.argv[2], system = `${process.env.SystemRoot}\\System32`; 
 const expect = (what, ok, got) => { console.log(`${ok ? "ok" : "FAILED"}  ${what}`); if (!ok) { bad++; console.log(got); } };
 function run(file, stub) {
   const dir = mkdtempSync(join(tmpdir(), "docker stub ")), log = join(dir, "calls.txt");
+  // This machine keeps its own docker.exe in System32, so the PATH holds only the two Windows programs that the file uses.
+  for (const f of ["where.exe", "ping.exe"]) copyFileSync(join(system, f), join(dir, f));
   if (stub) writeFileSync(join(dir, "docker.cmd"), ["@echo off", `>>"${log}" echo %*`, ...stub.map((l) => l.replaceAll("{dir}", dir)), "exit /b 0", ""].join("\r\n"));
-  const r = spawnSync(`"${join(folder, file)}"`, { shell: true, encoding: "utf8", timeout: 90_000, env: { SystemRoot: process.env.SystemRoot, ComSpec: process.env.ComSpec, PATHEXT: process.env.PATHEXT, TEMP: tmpdir(), PATH: `${dir};${system}`, PTP_NO_PAUSE: "1" } });
+  const r = spawnSync(`"${join(folder, file)}"`, { shell: true, encoding: "utf8", timeout: 90_000, env: { SystemRoot: process.env.SystemRoot, ComSpec: process.env.ComSpec, PATHEXT: process.env.PATHEXT, TEMP: tmpdir(), PATH: dir, PTP_NO_PAUSE: "1" } });
   return { code: r.status, out: r.stdout + r.stderr, calls: existsSync(log) ? readFileSync(log, "utf8").trim().split(/\r?\n/).map((l) => l.replace(/compose -f "app\\docker\\compose\.yaml" /, "").trim()) : [] };
 }
 const START = "Start price checker.cmd", all = ["version", "--profile setup build --quiet", "run --rm setup", "up -d --wait", "run --rm setup node dist/setup.js --status"];
