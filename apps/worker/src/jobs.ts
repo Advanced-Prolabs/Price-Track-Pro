@@ -1,6 +1,6 @@
 import type pg from "pg";
 import { getDomain } from "tldts";
-import { adapterFor, backoffSeconds, canonicalUrl, categorise, emptyResult, isRetryable, RECOVERY, recoveryWait, type Check, type ExtractionResult, type ObservationStatus, type PublicData, type VisitMethod } from "@ptp/engine";
+import { adapterFor, backoffSeconds, canonicalUrl, categorise, isRetryable, RECOVERY, recoveryWait, type Check, type ExtractionResult, type ObservationStatus, type PublicData, type VisitMethod } from "@ptp/engine";
 import { knowledgeOf, learn, refused, runAdapterTest, runDiscovery, runHumanPrice, type Insight, type Replayer, type SavedConfig } from "./intelligence";
 import { recordReading } from "./record";
 import { acquire, countSources, recordFailure, runFeed, type Downloader } from "./sources";

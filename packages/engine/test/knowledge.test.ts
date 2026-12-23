@@ -61,3 +61,13 @@ describe("scheduling", () => {
   it("eases off near capacity, and uses administrators' own intervals", () => { expect(chooseProfile({ ...base, hoursSinceRestock: 1, load: 0.9 }).profile).toBe("high_interest"); expect(plan({ hoursSinceRestock: 1, profiles: { standard: 1440, active: 720, high_interest: 360, event: 90 } }).minutes).toBe(90); });
   it("waits a day after a refusal, whatever else is happening", () => { expect(plan({ status: "blocked", reason: "challenge", hoursSinceRestock: 1, promotion: true }).minutes).toBe(1440); });
 });
+
+describe("each store's own browser settings", () => {
+  it("accepts only known values, and falls back to ours", () => {
+    expect(parseConfig({ browser: { width: 412, height: 915, locale: "en-NZ", timezone: "Pacific/Auckland", visible: true } })).toMatchObject({ problems: [], config: { browser: { width: 412, height: 915, locale: "en-NZ", timezone: "Pacific/Auckland", visible: true } } });
+    const bad = parseConfig({ browser: { width: 10, locale: "x y", timezone: "Mars/Base", visible: "yes", userAgent: "Chrome" } }); expect(bad.problems).toHaveLength(5); expect(bad.config.browser).toEqual(DEFAULT_CONFIG.browser);
+  });
+  it("slows every page down when checks are near capacity", () => {
+    const at = (load: number) => planNextCheck({ status: "confirmed", reason: null, requestedMinutes: 60, policyMinutes: 60, consecutiveFailures: 0, changes30d: 0, watchers: 1, load }, () => 0.5).minutes; expect([at(0.5), at(0.9), at(1.5)]).toEqual([60, 120, 240]);
+  });
+});

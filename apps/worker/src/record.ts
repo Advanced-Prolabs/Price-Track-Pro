@@ -54,10 +54,10 @@ export async function recordReading(tx: Tx, o: { listingId: string; jobId: strin
 
   const unchanged = await sameAsLast(tx, l, a, r, now); // A page is read 288 times a day. A price that stays the same is written every six hours.
   const ins = unchanged ? { rows: [{ id: unchanged }] } : await tx.query(
-    `insert into price_observations (listing_id, retailer_id, product_id, job_id, observed_at, status, amount_cents, currency, original_cents, discount_pct, member_cents, delivery_cents, stock, confidence, method, adapter_id, adapter_version, variant_key, source_url, reason, signals, reviewed_by, reviewed_at, channel, provenance)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22::uuid,case when $22::uuid is not null then $5::timestamptz end,$23,$24) on conflict (job_id) do nothing returning id`,
+    `insert into price_observations (listing_id, retailer_id, product_id, job_id, observed_at, status, amount_cents, currency, original_cents, discount_pct, member_cents, delivery_cents, stock, confidence, method, adapter_id, adapter_version, variant_key, source_url, reason, signals, reviewed_by, reviewed_at, channel, provenance, price_type)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22::uuid,case when $22::uuid is not null then $5::timestamptz end,$23,$24,$25) on conflict (job_id) do nothing returning id`,
     [l.id, l.retailer_id, productId, o.jobId, now, a.status, r.amountCents, r.currency, r.originalCents, r.discountPct, r.memberCents, r.deliveryCents, r.stock, r.confidence.score, r.method, r.adapterId, r.adapterVersion, l.variant_key, l.url, r.reason,
-      JSON.stringify({ ...r.confidence, notes: r.notes }), o.by ?? null, o.channel ?? null, o.provenance ? JSON.stringify(o.provenance) : null]);
+      JSON.stringify({ ...r.confidence, notes: r.notes }), o.by ?? null, o.channel ?? null, o.provenance ? JSON.stringify(o.provenance) : null, r.amountCents === null ? null : r.originalCents !== null && r.originalCents > r.amountCents ? "promotional" : "regular"]);
   const observationId = ins.rows[0]?.id as string | undefined;
   if (!observationId) return { observationId: null, assessment: a, alerts: 0, duplicate: true };
   if (!unchanged) for (const c of a.checks) await tx.query(`insert into price_validation_results values ($1,$2,$3,$4)`, [observationId, c.name, c.passed, c.detail]);

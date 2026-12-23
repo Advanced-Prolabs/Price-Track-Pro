@@ -115,7 +115,7 @@ export async function runFeed(db: pg.Pool, job: Job, download?: Downloader): Pro
   const s = (await db.query(`select * from data_sources where id = $1`, [job.subject_id])).rows[0] as (DataSource & { enabled: boolean }) | undefined;
   const end = (status: "succeeded" | "failed" | "cancelled", error: string | null) => db.query(`update monitoring_jobs set status = $2, finished_at = now(), locked_until = null, last_error = $3 where id = $1 and status = 'running'`, [job.id, status, error]);
   if (!s?.enabled || !download) return void (await end("cancelled", "the source is switched off"));
-  let error: string | null = null, kept = 0;
+  let error: string | null, kept: number;
   try {
     const r = await download({ url: s.url, secret: s.secret_name, header: s.secret_header, maxBytes: 40_000_000 }); if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
     const f = parseFeed(r.body, s.format, s.mapping, s.currency), rows = new Map<string, { key: string; url_key: string | null; gtin: string | null; item: FeedItem }>();
