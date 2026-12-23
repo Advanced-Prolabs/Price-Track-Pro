@@ -1,6 +1,6 @@
 # Compliance checklist
 
-Draft for legal review. Checked against the code at commit `b50c544` on 22 December 2026. Recheck before launch.
+Draft for legal review. Checked against the code at commit `848af21` on 22 December 2026. Recheck before launch.
 
 **Status:** **Done** = in the code and confirmed by reading it. **Drafted** = written, awaiting a lawyer. **Missing** = not in the code. **Owner** = a business decision or action.
 
@@ -97,8 +97,8 @@ Do not open SMS until 4, 5 and 6 are done. Do not open payments until 11 and 12 
 |---|---|---|
 | Identifies itself | Done | `PriceTrackPro` with a contact page |
 | Follows robots.txt | Done | Checked before each page and redirect, refreshed daily |
-| Stops when refused; no CAPTCHA solving or disguise | Done | `packages/engine/src/access.ts` and `failure.ts`. Waits a day, then stops until a person decides after three refusals. The browser looks for a human check before it clicks or moves the pointer. |
-| Store terms read | Missing | No store reviewed. Any link can be tracked, about every 5 minutes, unless `reviewed_stores_only` is on. |
+| Stops when refused; no CAPTCHA solving or disguise | Done | `packages/engine/src/access.ts` and `failure.ts`. Waits 24 hours by default, longer after each further refusal. At an unreviewed store, three in a row stop it until a person decides. The browser looks for a human check before it clicks or moves the pointer. |
+| Store terms read | Missing | No store reviewed. Any link can be tracked, up to once an hour at an unreviewed store, unless `reviewed_stores_only` is on. |
 | Cookie notices | For the lawyer | Accepted by the browser at the owner's request; cookies kept in memory for up to a day |
 | Feeds and data companies | None connected | A written reason is required for each. Add any new company to the supplier register first if it receives personal information. |
 | Prices entered by staff | Done | Who, where and when are recorded, and only staff can read that |
