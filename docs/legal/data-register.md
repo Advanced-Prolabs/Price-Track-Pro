@@ -1,6 +1,6 @@
 # Data, retention and supplier register
 
-Draft for legal review. This describes what the code does at commit `848af21`. Update it, and the privacy policy, whenever a table, supplier or region changes.
+Draft for legal review. This describes what the code does at commit `94e8e02`. Update it, and the privacy policy, whenever a table, supplier or region changes.
 
 ## Personal information and how long it stays
 
@@ -47,7 +47,7 @@ None of these agreements has been confirmed as signed. A supplier may be used wi
 | Supabase | All customer records | Project is in Sydney. The company and support staff may be elsewhere. | Accept the data agreement. Free plan has no automatic backups; Pro keeps 7 days ([pricing](https://supabase.com/pricing.md)). Use Pro for launch. |
 | Vercel | Web requests, IP address, page data in transit | Sydney, set in `apps/web/vercel.json`. Routing and delivery run worldwide ([Vercel](https://vercel.com/docs/functions/configuring-functions/region.md)). | Check the region after the first deployment. Accept the data agreement. |
 | Render | Email, mobile number, alert content in transit | Singapore, set in `render.yaml` | Accept the data agreement |
-| The owner's own computer | Can read the whole database while the price checker runs there, before Render is set up | The owner's premises | Encrypt the disk, lock the screen and use a separate sign-in. The database address is saved in the Windows user folder. Remove it when Render takes over. |
+| The owner's own computer | Can read the whole database while the price checker runs there in Docker Desktop, in place of Render | The owner's premises | Encrypt the disk, lock the screen and use a separate sign-in. The database address and password are kept in a private Docker volume, `ptp-checker_database`. Remove the volume when Render takes over. If the earlier zip version was used, also delete the copy it saved in the Windows user folder. Stores see the owner's home internet address. |
 | Resend | Email address, message content | United States, whatever sending region is chosen. Kept 30 days ([Resend](https://resend.com/security/gdpr)) | Accept the data agreement |
 | Twilio | Mobile number, SMS text | United States by default ([Twilio regions](https://www.twilio.com/docs/global-infrastructure/understanding-twilio-regions.md)). Shown for 13 months, then kept until deleted ([Twilio](https://support.twilio.com/hc/en-us/articles/223181008-Twilio-SMS-message-and-traffic-storage)) | Accept the data agreement. Set the shortest retention and turn off archives. |
 | Stripe | Billing contact and card details | To confirm in its agreement | Built but not switched on. It receives email, account number, and agreement and coupon references. |
