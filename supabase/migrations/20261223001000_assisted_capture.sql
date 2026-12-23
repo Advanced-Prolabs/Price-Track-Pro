@@ -201,10 +201,10 @@ begin
   return query select o.id, m;
 end $$;
 
-/* A shared page that our own checks don't cover, or not well. */
+/* A shared page that our own checks don't cover, or not well. How this page is doing counts before how its store is doing. */
 create function private.needs_capture(p_retailer uuid, p_url text, p_variant text) returns boolean language sql stable security definer set search_path = '' as $$
-  select not private.automatic(p_retailer) or private.compatibility(p_retailer) in ('unreliable', 'needs_person')
-    or exists (select 1 from public.product_listings l where l.url = p_url and l.variant_key = coalesce(p_variant, '') and l.last_checked_at is not null and public.monitoring_state(l) not in ('active', 'delayed')) $$;
+  select not private.automatic(p_retailer) or coalesce((select public.monitoring_state(l) not in ('active', 'delayed') from public.product_listings l where l.url = p_url and l.variant_key = coalesce(p_variant, '') and l.last_checked_at is not null),
+    private.compatibility(p_retailer) in ('unreliable', 'needs_person')) $$;
 
 /* Keeps a product at a store that we can't check, ready for its first capture. Nothing is opened. */
 create function public.assisted_start(p_url text, p_variant text default '', p_name text default null, p_monitored uuid default null) returns uuid language plpgsql security definer set search_path = '' as $$
