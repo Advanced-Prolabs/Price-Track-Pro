@@ -6,7 +6,7 @@ import { trackLink } from "@/actions/products";
 import { money, reason, UNAVAILABLE } from "@/lib/format";
 import { Button, Card, Field, Notice } from "./ui";
 
-interface Result { tracked?: string | null; reason?: string | null; status?: string; retailer?: string; title?: string; variant_label?: string; variants?: { key: string; label: string; amountCents: number | null }[]; latest?: { status: string; amount_cents: number; currency: string } | null }
+interface Result { tracked?: string | null; reason?: string | null; status?: string; searching?: boolean; retailer?: string; title?: string; variant_label?: string; variants?: { key: string; label: string; amountCents: number | null }[]; latest?: { status: string; amount_cents: number; currency: string } | null }
 type Preview = { id: string; status: string; result: Result | null; running?: boolean };
 
 /** Paste a link and it is tracked. What the first look shows is told in one plain message. */
@@ -36,6 +36,7 @@ export function TrackLink({ target, compact }: { target?: { id: string; name: st
       {closed && <Notice tone="warn"><p className="font-semibold">Products at {closed} can&apos;t be tracked.</p><p>This store doesn&apos;t allow automatic price checks, so nothing was added. Paste the same product from another store.</p></Notice>}
       {busy && <Notice>We&apos;re looking for the price. This can take up to a minute.</Notice>}{paused && <Notice tone="warn"><p className="font-semibold">Your link is saved, but price checks aren&apos;t running right now.</p><p>We haven&apos;t opened the page yet. We&apos;ll open it when checks start again, and the product then appears in your list.</p></Notice>}{error && <Notice tone="bad">{error}</Notice>}
       {r && (l?.status === "confirmed" && r.tracked ? <Notice tone="ok"><p className="font-semibold">Monitoring has started. {name} is {l.currency === "AUD" ? money(l.amount_cents) : `${l.currency} ${(l.amount_cents / 100).toFixed(2)}`} at {r.retailer}.</p>{l.currency !== "AUD" && <p>This price isn&apos;t in Australian dollars, so price alerts won&apos;t work for it.</p>}<p>{page}</p></Notice>
+        : r.tracked && r.searching ? <Notice><p className="font-semibold">We can't read the price at {r.retailer ?? "this store"}, so we're searching for it.</p><p>{reason(r.reason)} A price found by search appears on the product in a few minutes, marked as not verified at the store. {page}</p></Notice>
         : r.tracked && UNAVAILABLE.includes(r.reason ?? "") ? <Notice tone="warn"><p className="font-semibold">This product can&apos;t be tracked at {r.retailer ?? "this store"}.</p><p>{reason(r.reason)} It stays in your list, but its price isn&apos;t being checked. {page} to look for another store.</p></Notice>
         : r.tracked ? <Notice><p className="font-semibold">Verification pending.</p><p>{l ? `We saw ${money(l.amount_cents)}, but can't confirm it yet.` : reason(r.reason)} We&apos;ll keep checking, and monitoring starts once a price is confirmed. {page}</p></Notice>
         : <Notice tone="warn"><p className="font-semibold">{r.title ?? "Nothing was added"}</p><p>{reason(r.reason)}</p></Notice>)}

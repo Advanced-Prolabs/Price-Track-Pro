@@ -2,6 +2,7 @@ import type pg from "pg";
 import { getDomain } from "tldts";
 import { adapterFor, backoffSeconds, canonicalUrl, categorise, isRetryable, RECOVERY, recoveryWait, type Check, type ExtractionResult, type ObservationStatus, type PublicData, type VisitMethod } from "@ptp/engine";
 import { knowledgeOf, learn, refused, runAdapterTest, runDiscovery, runHumanPrice, type Insight, type Replayer, type SavedConfig } from "./intelligence";
+import { runResearch, type SearchProvider } from "./research";
 import { runDiagnosis, type Diagnoser } from "./diagnose";
 import { recordReading } from "./record";
 import { acquire, countSources, recordFailure, runFeed, type Downloader } from "./sources";
@@ -9,7 +10,7 @@ import { acquire, countSources, recordFailure, runFeed, type Downloader } from "
 export interface Extraction { result: ExtractionResult; httpStatus: number | null; retryAfterSeconds: number | null; insight?: Insight; /** What the store itself answered, when another source then gave the price. */ visit?: Extraction }
 export interface ExtractionRequest { url: string; variantKey: string | null; allowBrowser: boolean; saved?: SavedConfig | null; order?: VisitMethod[]; compare?: boolean; currentCents?: number | null; publicData?: PublicData | null; patient?: boolean; mode?: "check" | "discover" | "test"; knownCents?: number | null }
 export type Extractor = (req: ExtractionRequest) => Promise<Extraction>;
-export interface Job { id: string; kind: "preview" | "monitor" | "recheck" | "discover" | "adapter_test" | "human" | "feed" | "diagnose"; subject_id: string | null; payload: Record<string, unknown>; listing_id: string | null; preview_id: string | null; retailer_id: string | null; attempts: number; max_attempts: number }
+export interface Job { id: string; kind: "preview" | "monitor" | "recheck" | "discover" | "adapter_test" | "human" | "feed" | "diagnose" | "research"; subject_id: string | null; payload: Record<string, unknown>; listing_id: string | null; preview_id: string | null; retailer_id: string | null; attempts: number; max_attempts: number }
 
 export async function inTx<T>(db: pg.Pool, fn: (tx: pg.PoolClient) => Promise<T>): Promise<T> {
   const tx = await db.connect();
@@ -22,11 +23,12 @@ export const policyFor = async (db: pg.Pool | pg.PoolClient, where: string, v: s
 const byDomain = (db: pg.Pool | pg.PoolClient, domain: string) => policyFor(db, "r.id = (select retailer_id from retailer_domains where domain = $1)", domain);
 
 /** Runs one claimed job to a final state. Safe to call twice for the same job. */
-export async function runJob(db: pg.Pool, job: Job, extract: Extractor, now = () => new Date(), replay?: Replayer, download?: Downloader, diagnose?: Diagnoser): Promise<void> {
+export async function runJob(db: pg.Pool, job: Job, extract: Extractor, now = () => new Date(), replay?: Replayer, download?: Downloader, diagnose?: Diagnoser, search?: SearchProvider | null): Promise<void> {
   try {
     switch (job.kind) {
       case "preview": await runPreview(db, job, extract, now, download); break;
       case "feed": await runFeed(db, job, download); break;
+      case "research": await runResearch(db, job, search, now); break;
       case "diagnose": await runDiagnosis(db, job, diagnose); break;
       case "discover": await runDiscovery(db, job, extract, replay); break;
       case "adapter_test": await runAdapterTest(db, job, extract, replay); break;
@@ -47,7 +49,7 @@ export async function retryOrBury(db: pg.Pool, job: Job, error: string, final: b
   if (final) {
     await db.query(`update monitoring_jobs set status = 'dead', finished_at = now(), last_error = $2, locked_until = null where id = $1`, [job.id, error]);
     if (job.preview_id) await db.query(`update url_previews set status = 'failed', result = '{"reason":"internal"}', finished_at = now() where id = $1 and status = 'pending'`, [job.preview_id]);
-    if (job.listing_id && job.kind !== "human") await db.query(`update product_listings set consecutive_failures = consecutive_failures + 1, next_check_at = now() + interval '1 day' where id = $1`, [job.listing_id]);
+    if (job.listing_id && !["human", "research"].includes(job.kind)) await db.query(`update product_listings set consecutive_failures = consecutive_failures + 1, next_check_at = now() + interval '1 day' where id = $1`, [job.listing_id]);
   }
   return false;
 }
@@ -109,6 +111,9 @@ async function storeFor(tx: pg.PoolClient, domain: string, url: string, version:
 const listingFor = async (tx: pg.PoolClient, retailerId: string, c: { url: string; variantKey: string }, label: string | null, title: string | null): Promise<string> =>
   (await tx.query(`insert into product_listings (retailer_id, url, variant_key, variant_label, title) values ($1,$2,$3,$4,$5) on conflict (url, variant_key) do update set variant_label = coalesce(excluded.variant_label, product_listings.variant_label) returning id`, [retailerId, c.url, c.variantKey, label, title?.slice(0, 300) ?? null])).rows[0].id;
 
+/** Whether prices are looked for through a search service. False until its migration is installed. */
+const searches = async (db: pg.Pool) => (await db.query(`select to_regprocedure('public.research_on()') is not null as ok`)).rows[0].ok && (await db.query(`select public.research_on() as ok`)).rows[0].ok as boolean;
+
 async function runPreview(db: pg.Pool, job: Job, extract: Extractor, now: () => Date, download?: Downloader) {
   const v = (await db.query(`select * from url_previews where id = $1`, [job.preview_id])).rows[0];
   if (!v || v.status !== "pending") { await db.query(`update monitoring_jobs set status = 'cancelled', finished_at = now() where id = $1`, [job.id]); return; }
@@ -116,6 +121,8 @@ async function runPreview(db: pg.Pool, job: Job, extract: Extractor, now: () => 
     let tracked: string | null = null;
     if (v.track && listingId) try { tracked = (await db.query(`select private.follow_link($1, $2, $3) as id`, [v.id, listingId, result.title || nameFrom(v.url)])).rows[0].id; }
     catch (e) { const m = (e as Error).message; if (!["limit_products", "limit_listings", "no_active_plan"].includes(m)) throw e; status = "failed"; result = { ...result, reason: m }; }
+    // The page can't be read, so a search for its price follows by itself.
+    if (status === "failed" && tracked && await searches(db)) result = { ...result, searching: true };
     await db.query(`update url_previews set status = $2, result = $3, listing_id = $4, finished_at = now() where id = $1`, [v.id, tracked ? "accepted" : status, JSON.stringify({ ...result, tracked }), listingId]);
     await db.query(`update monitoring_jobs set status = $2, finished_at = now(), locked_until = null, listing_id = coalesce(listing_id, $3) where id = $1 and status = 'running'`, [job.id, status === "ready" ? "succeeded" : "failed", listingId]);
   };
@@ -170,7 +177,7 @@ async function runPreview(db: pg.Pool, job: Job, extract: Extractor, now: () => 
 
 async function summary(db: pg.Pool, listingId: string, r: ExtractionResult | null) {
   const l = (await db.query(`select l.*, rt.name as retailer, p.name as product_name, p.brand, p.model, p.image_url,
-      (select row_to_json(o) from (select status, amount_cents, currency, original_cents, stock, confidence, observed_at from price_observations where listing_id = l.id and amount_cents is not null order by observed_at desc limit 1) o) as latest,
+      (select row_to_json(o) from (select status, amount_cents, currency, original_cents, stock, confidence, observed_at from price_observations where listing_id = l.id and amount_cents is not null and channel is distinct from 'search' order by observed_at desc limit 1) o) as latest,
       (select count(*)::int from product_listings x where x.product_id = l.product_id and x.id <> l.id) as others
     from product_listings l join retailers rt on rt.id = l.retailer_id left join products p on p.id = l.product_id where l.id = $1`, [listingId])).rows[0];
   return { retailer: l.retailer, title: l.title, brand: l.brand, model: l.model, image_url: l.image_url, product: l.product_name, match_confidence: l.match_confidence, match_basis: l.match_basis, other_retailers: l.others,

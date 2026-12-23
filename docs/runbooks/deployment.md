@@ -47,6 +47,24 @@ Then open `/admin`. We recommend turning on two-step sign-in under My sign-in th
 - [ ] A test purchase, refund and cancellation went through in Stripe test mode
 - [ ] A backup was restored into a spare project
 
+## Price search for stores that refuse us
+
+Google's [Agent Search](https://cloud.google.com/generative-ai-app-builder/pricing) gives 10,000 free website searches a month, then charges. The tracker stops at 9,000 (`research_monthly_requests`). Have someone read Google's service terms for storing results before opening to the public: we keep raw answers for 7 days and prices found for good.
+
+1. Run the database file for `20261223004000_price_research.sql`.
+2. In Google Cloud, make a project with billing on, and set a budget alert. Turn on the Discovery Engine API.
+3. In AI Applications, create a data store of the kind "Website content". Leave advanced website indexing **off**. Add one address per store: `www.jbhifi.com.au/*`, `www.harveynorman.com.au/*`, `www.binglee.com.au/*`, `www.thegoodguys.com.au/*`, `www.myer.com.au/*`, `www.abcbullion.com/*`.
+4. Create a search app for websites with Enterprise edition on and connect that data store.
+5. Under APIs and services, Credentials, make an API key limited to the Discovery Engine API.
+6. Give the tracker both settings, in `alerts.env` beside the Docker start file or in Render, and start it again. Its log then says `"search":"google"`.
+
+```
+SEARCH_GOOGLE_APP=projects/PROJECT/locations/global/collections/default_collection/engines/APP
+SEARCH_GOOGLE_KEY=...
+```
+
+A new store needs its address added in step 3, or it finds nothing.
+
 ## Rolling back
 
 Website: promote the previous deployment in Vercel. Services: roll back in Render. Database: migrations only move forward, so write a new one that undoes the change.

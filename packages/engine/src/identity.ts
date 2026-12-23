@@ -71,7 +71,7 @@ export function capacitiesOf(p: ProductIdentity): string[] {
   return [...out].sort();
 }
 
-function conflicts(a: ProductIdentity, b: ProductIdentity): string[] {
+export function conflicts(a: ProductIdentity, b: ProductIdentity): string[] {
   const out: string[] = [];
   const unitOf = (v: string) => v.replace(/[\d.]/g, "");
   const ca = capacitiesOf(a), cb = capacitiesOf(b);

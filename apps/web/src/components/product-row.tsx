@@ -4,16 +4,17 @@ import { ago, best, money, stateOf, until } from "@/lib/format";
 import type { Alternative } from "@/lib/monitored";
 import type { Monitored } from "@/lib/types";
 import { ActionForm, Submit } from "./client";
+import { FoundPrice } from "./found-price";
 import { Badge, Change, Price } from "./ui";
 
 /** Each product with every store page it is tracked at: the price now, whether monitoring works, and when it was and will be checked. */
-export function ProductList({ items, others }: { items: Monitored[]; others?: Map<string, Alternative[]> }) {
+export function ProductList({ items, others, search = false }: { items: Monitored[]; others?: Map<string, Alternative[]>; search?: boolean }) {
   return <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-card">{items.map((m) => {
     const b = best(m), start = m.monitored_listings.find((x) => x.listing.id === b?.id)?.start_cents ?? null, more = others?.get(m.id) ?? [];
     return <li key={m.id} className="p-5"><div className="flex items-start justify-between gap-4"><div className="min-w-0"><Link href={`/products/${m.id}`} className="font-semibold hover:underline">{m.name}</Link>{m.status === "paused" && <span className="ml-2"><Badge>Paused</Badge></span>}</div>
       <div className="shrink-0 text-right"><Price cents={b?.current_cents ?? null} was={b?.original_cents} className="text-xl font-bold" />{b && <div><Change from={start} to={b.current_cents} /></div>}</div></div>
-      <ul className="mt-3 space-y-3">{m.monitored_listings.map(({ listing: l }) => { const s = stateOf(l), next = m.status === "active" && l.next_check_at && !["unavailable", "delayed"].includes(s.state) ? until(l.next_check_at) : null; return <li key={l.id} className="grid gap-x-4 gap-y-1 text-[15px] sm:grid-cols-[minmax(0,1fr)_auto]"><div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"><a href={l.url} target="_blank" rel="noopener noreferrer nofollow" className="font-medium text-brand underline">{l.retailer?.name}</a>{l.variant_label && <span className="text-muted">{l.variant_label}</span>}<Badge tone={m.status === "paused" ? "plain" : s.tone}>{m.status === "paused" ? "Not monitored" : s.text}</Badge>{m.monitored_listings.length > 1 && l.current_cents !== null && <span className="num font-medium">{money(l.current_cents)}</span>}</div>
-        <p className="num text-sm text-muted sm:text-right">{l.last_checked_at ? `Checked ${ago(l.last_checked_at)}` : "Not checked yet"}{next ? `, next ${next}` : ""}</p>{s.detail && m.status === "active" && <p className="text-sm text-muted sm:col-span-2">{s.detail}</p>}</li>; })}</ul>
+      <ul className="mt-3 space-y-3">{m.monitored_listings.map(({ listing: l }) => { const s = stateOf(l), next = m.status === "active" && l.next_check_at && !["unavailable", "delayed", "searched"].includes(s.state) ? until(l.next_check_at) : null; return <li key={l.id} className="grid gap-x-4 gap-y-1 text-[15px] sm:grid-cols-[minmax(0,1fr)_auto]"><div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"><a href={l.url} target="_blank" rel="noopener noreferrer nofollow" className="font-medium text-brand underline">{l.retailer?.name}</a>{l.variant_label && <span className="text-muted">{l.variant_label}</span>}<Badge tone={m.status === "paused" ? "plain" : s.tone}>{m.status === "paused" ? "Not monitored" : s.text}</Badge>{m.monitored_listings.length > 1 && l.current_cents !== null && <span className="num font-medium">{money(l.current_cents)}</span>}</div>
+        <p className="num text-sm text-muted sm:text-right">{l.last_checked_at ? `Checked ${ago(l.last_checked_at)}` : "Not checked yet"}{next ? `, next ${next}` : ""}</p>{s.detail && m.status === "active" && <p className="text-sm text-muted sm:col-span-2">{s.detail}</p>}{s.state === "active" ? null : <div className="sm:col-span-2"><FoundPrice l={l} m={m.id} on={search && m.status === "active"} /></div>}</li>; })}</ul>
       <Alternatives id={m.id} items={more} /></li>; })}</ul>;
 }
 

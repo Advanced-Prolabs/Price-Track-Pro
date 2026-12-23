@@ -48,6 +48,11 @@ export async function removeListing(_: FormState, f: FormData): Promise<FormStat
   const r = await db.from("monitoring_rules").delete().eq("monitored_product_id", m).eq("listing_id", l); if (r.error) return { message: friendly(r.error.message) };
   return run(`/products/${m}`, db.from("monitored_listings").delete().eq("monitored_product_id", m).eq("listing_id", l), "Store removed.");
 }
+/** Searches again now for a page that we can't read. The answer appears on the page by itself. */
+export async function researchPrice(_: FormState, f: FormData): Promise<FormState> {
+  const { db } = await requireUser();
+  return run(`/products/${id.parse(f.get("id"))}`, db.rpc("research_price", { p_listing: id.parse(f.get("listing")) }), "We're searching now. The result appears here in about a minute.");
+}
 export async function reportMatch(_: FormState, f: FormData): Promise<FormState> {
   const { db } = await requireUser();
   return run(`/products/${id.parse(f.get("id"))}`, db.rpc("report_wrong_match", { p_listing: id.parse(f.get("listing")), p_note: String(f.get("note") ?? "").slice(0, 1000) }), "Thanks. Our team will check this match.");

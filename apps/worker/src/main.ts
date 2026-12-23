@@ -11,6 +11,7 @@ import { relayOperator, type OperatorBrowser } from "./operator";
 import { dispatch, providersFromEnv } from "./notify";
 import { databaseSsl } from "./ssl";
 import { Turn } from "./turn";
+import { searchFromEnv } from "./research";
 
 /** A secret can also be given as a file, so that Docker never shows it: DATABASE_URL_FILE names the file with DATABASE_URL. */
 const need = (k: string) => { const f = process.env[`${k}_FILE`], v = process.env[k] || (f && readFileSync(f, "utf8").trim()); if (!v) throw new Error(`${k} is required`); return v; };
@@ -24,7 +25,7 @@ const db = new pg.Pool({ connectionString: need("DATABASE_URL"), max: Number(pro
 db.on("error", (e) => log("error", "database connection lost", { error: e.message }));
 const extractorUrl = need("EXTRACTOR_URL"), token = need("EXTRACTOR_TOKEN"), appUrl = need("APP_URL").replace(/\/$/, "");
 const slots = Number(process.env.WORKER_SLOTS ?? 4), id = `${process.env.HOSTNAME ?? "worker"}-${randomUUID().slice(0, 8)}`, turn = new Turn(db, id);
-const providers = providersFromEnv(process.env);
+const providers = providersFromEnv(process.env), search = searchFromEnv(process.env);
 let stopping = false, waiting: boolean | null = null, running = 0, done = 0, lastOk = Date.now();
 
 /** Asks the price reader. An expected refusal arrives as a short code, such as session_over. */
@@ -50,7 +51,7 @@ async function slot() {
     if (!job) { await pause(1000 + Math.random() * 500); continue; }
     running++;
     const t = Date.now();
-    try { await runJob(db, job, extract, undefined, replay, download, diagnose); log("info", "job finished", { job: job.id, kind: job.kind, ms: Date.now() - t }); } catch (e) { log("error", "job failed", { job: job.id, error: (e as Error).message }); } finally { running--; done++; }
+    try { await runJob(db, job, extract, undefined, replay, download, diagnose, search); log("info", "job finished", { job: job.id, kind: job.kind, ms: Date.now() - t }); } catch (e) { log("error", "job failed", { job: job.id, error: (e as Error).message }); } finally { running--; done++; }
   }
 }
 /** Repeats a task without overlapping itself. One worker at a time holds the named lock. */
@@ -69,7 +70,7 @@ async function every(ms: number, name: string, fn: (c: pg.PoolClient) => Promise
 }
 const beat = async () => {
   if (version) await db.query(`insert into app_releases (source, version) values ('tracker', $1) on conflict (source, version) do update set last_seen_at = now()`, [version]).catch(() => {});
-  const was = waiting, ok = await turn.renew(version, { features: ["diagnose"], slots, running, done, email: providers.email?.name ?? null, sms: providers.sms?.name ?? null, rss_mb: Math.round(process.memoryUsage().rss / 1e6) });
+  const was = waiting, ok = await turn.renew(version, { features: ["diagnose"], slots, running, done, email: providers.email?.name ?? null, sms: providers.sms?.name ?? null, search: search?.name ?? null, rss_mb: Math.round(process.memoryUsage().rss / 1e6) });
   lastOk = Date.now(); waiting = !ok;
   if (waiting !== was) log("info", waiting ? "another tracker is running, waiting" : "working", { id });
 };
@@ -77,12 +78,14 @@ const beat = async () => {
 const health = http.createServer((_, res) => { const ok = Date.now() - lastOk < 60_000; res.writeHead(ok ? 200 : 503, { "content-type": "application/json" }); res.end(JSON.stringify({ ok, waiting, running, done })); }).listen(Number(process.env.PORT ?? 8081));
 for (const s of ["SIGTERM", "SIGINT"] as const) process.on(s, async () => { if (stopping) return; stopping = true; log("info", "stopping"); for (let i = 0; i < 120 && running; i++) await pause(1000); await turn.release().catch(() => {}); health.close(); await db.end(); process.exit(0); });
 
-log("info", "tracker ready", { id, slots, email: providers.email?.name ?? "off", sms: providers.sms?.name ?? "off" });
+log("info", "tracker ready", { id, slots, email: providers.email?.name ?? "off", sms: providers.sms?.name ?? "off", search: search?.name ?? "off" });
 if (!providers.email) log("warn", "email is off: set EMAIL_FROM with RESEND_API_KEY or SMTP_URL");
 if (!providers.sms) log("warn", "SMS is off: set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_SENDER");
 for (let i = 0; i < slots; i++) void slot();
 void (async () => { while (!stopping) { await beat().catch((e: Error) => log("error", "heartbeat failed", { error: e.message })); await pause(15_000); } })();
-void every(30_000, "schedule", async (c) => { await c.query(`select private.recover_jobs()`); await c.query(`select private.recover_browser()`); const n = (await c.query(`select private.enqueue_due_checks(500) as n`)).rows[0].n; if (n) log("info", "checks queued", { n }); });
+void every(30_000, "schedule", async (c) => { await c.query(`select private.recover_jobs()`); await c.query(`select private.recover_browser()`); const n = (await c.query(`select private.enqueue_due_checks(500) as n`)).rows[0].n; if (n) log("info", "checks queued", { n });
+  // Present once its migration is installed.
+  if (search && (await c.query(`select to_regprocedure('private.enqueue_research(int)') is not null as ok`)).rows[0].ok) { const r = (await c.query(`select private.enqueue_research(20) as n`)).rows[0].n; if (r) log("info", "price searches queued", { n: r }); } });
 void every(800, "operator", async (c) => { if (!(await relayOperator(c, operator))) await pause(1200); });
 void every(30_000, "reader", async (c) => { const { startedAt, ...stats } = await reader<{ startedAt: string }>("/v1/stats", null, 10_000);
   await c.query(`insert into browser_workers (reader_id, started_at, stats) values ($1, $2, $3) on conflict (reader_id) do update set last_seen_at = now(), stats = excluded.stats`, [startedAt, startedAt, JSON.stringify(stats)]); });

@@ -32,3 +32,4 @@ services:
       - { key: DATABASE_URL, sync: false }
       # Email and SMS are added by hand in the dashboard once those accounts exist: EMAIL_FROM with
       # RESEND_API_KEY or SMTP_URL, then TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_SENDER.
+      # Price search the same way: SEARCH_GOOGLE_APP and SEARCH_GOOGLE_KEY. See docs/runbooks/deployment.md.

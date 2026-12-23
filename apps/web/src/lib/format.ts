@@ -49,19 +49,30 @@ export const reason = (r: string | null | undefined) => REASONS[r ?? ""] ?? "We 
 
 /** Reasons that mean the store itself said no. */
 export const UNAVAILABLE = ["robots_disallowed", "policy_restricted", "access_denied", "challenge", "login_required", "rate_limited", "blocked_recently"];
-type State = "active" | "pending" | "unavailable" | "trouble" | "gone" | "delayed";
+type State = "active" | "searched" | "pending" | "unavailable" | "trouble" | "gone" | "delayed";
 /** Whether this page is really being monitored, in words. Monitoring is never claimed before a price is confirmed, or while checks fail. */
-export function stateOf(l: Pick<Listing, "last_status" | "last_reason" | "last_confirmed_at" | "last_checked_at" | "current_cents" | "monitoring_state">): { state: State; tone: "ok" | "warn" | "wait"; text: string; detail: string | null } {
+export function stateOf(l: Pick<Listing, "last_status" | "last_reason" | "last_confirmed_at" | "last_checked_at" | "current_cents" | "monitoring_state" | "research">): { state: State; tone: "ok" | "warn" | "wait"; text: string; detail: string | null } {
   const s = (l.monitoring_state ?? (l.last_status === "blocked" ? "unavailable" : !l.last_confirmed_at ? "pending" : l.last_status === "product_unavailable" ? "gone" : l.last_status === "confirmed" ? "active" : "trouble")) as State, from = l.current_cents !== null ? ` The price shown was confirmed ${ago(l.last_confirmed_at)}.` : "";
   switch (["capture", "assisted", "refresh", "recapture"].includes(s) ? "unavailable" : s) { // Words of a database that still has customer capture.
     case "active": return { state: "active", tone: "ok", text: "Monitoring", detail: null };
     case "pending": return { state: "pending", tone: "wait", text: "Verification pending", detail: !l.last_checked_at ? "Waiting for the first look at this page." : l.last_status === "probable" || l.last_status === "unverified" && !l.last_reason ? "We saw a price but can't confirm it yet. We'll keep checking." : `${reason(l.last_reason)} We'll keep trying.` };
+    case "searched": return { state: "searched", tone: "wait", text: "Price found by search", detail: `${l.last_reason ? reason(l.last_reason) : REASONS.policy_restricted!} So we searched for its price instead.${from}` };
     case "unavailable": return { state: "unavailable", tone: "warn", text: "Can't be tracked", detail: (UNAVAILABLE.includes(l.last_reason ?? "") ? reason(l.last_reason) : REASONS.policy_restricted!) + from };
     case "gone": return { state: "gone", tone: "warn", text: "Not available at this store", detail: `The store no longer offers this page.${from}` };
     case "delayed": return { state: "delayed", tone: "warn", text: "Checks are running late", detail: from.trim() || null };
     default: return { state: "trouble", tone: "warn", text: "Last check failed", detail: (l.last_status === "price_changed_unexpectedly" ? "The store shows an unusual new price, so we're checking it again." : l.last_reason ? reason(l.last_reason) : "The latest price couldn't be confirmed.") + from };
   }
 }
+
+/** How a price was found, in words. The codes are those in the price history. */
+export const EVIDENCE_WORDS: Record<string, string> = { DIRECT_CONFIRMED: "Confirmed at the store", GOOGLE_SHOPPING_LISTED: "Listed in Google Shopping", GOOGLE_INDEXED_PRICE: "Shown in Google's results", MULTI_SOURCE_CORROBORATED: "Several results agree", INDICATIVE: "Indication only", UNVERIFIED: "Unverified" };
+/** How a search ended without a price. */
+export const RESEARCH_WORDS: Record<string, string> = {
+  GOOGLE_SEARCH_UNAVAILABLE: "Google Search didn't answer. We'll try again later.", NO_RELEVANT_RESULTS: "Google showed no page of this store for this product.", NO_EXPLICIT_PRICE: "The store's page came up, but without a clear price.",
+  PRODUCT_MISMATCH: "Only similar products came up, not this exact one.", CONFLICTING_PRICES: "The results showed different prices, so we can't tell which one is right.", STALE_PRICE: "The only price we found is too old to trust.", UNVERIFIED: "The only price we found is too uncertain to show.", RESEARCH_FAILED: "The search didn't finish. We'll try again later.",
+};
+/** The price a search found, while it is newer than any price read at the store and still fresh enough to show. */
+export const foundPrice = (l: Pick<Listing, "research" | "last_confirmed_at">, now = Date.now()) => { const p = l.research?.price; return p && Date.parse(p.at) > Date.parse(l.last_confirmed_at ?? "1970-01-01") && now - Date.parse(p.at) < 14 * 864e5 ? p : null; };
 
 export function best(m: Monitored): Listing | null {
   const ls = m.monitored_listings.map((x) => x.listing).filter((l) => l.current_cents !== null);
@@ -86,6 +97,7 @@ const ERRORS: Record<string, string> = {
   limit_rules: "A product can have up to 20 alerts.", plan_advanced_rules: "This alert type is part of the Pro and Premium plans.", plan_sms: "SMS alerts are part of the Pro and Premium plans.", rate_limited: "Too many tries. Wait a while and try again.",
   bad_url: "Enter the full address of a public product page, starting with https://", trial_already_used: "A free trial has already been used with this email address.", email_not_verified: "Confirm your email address first.",
   terms_not_accepted: "Accept the current terms and privacy policy first.", trials_closed: "Free trials are not open right now.", phone_not_verified: "Verify your mobile number first.", bad_phone: "Enter an Australian mobile number, such as 0412 345 678.",
+  research_off: "Price search isn't available right now. Try again later.", research_limit: "This product has been searched enough for today. Try again tomorrow.", research_busy: "This page is already being looked at. Give it a minute.",
   cancel_subscription_first: "Cancel your paid plan first, then delete your account.", administrator_account: "Remove this account's administrator role before deleting it.", preview_not_ready: "This check has not finished yet.",
 };
 export const friendly = (m: string | undefined | null) => ERRORS[m ?? ""] ?? "That didn't work. Try again, or contact support if it keeps happening.";
