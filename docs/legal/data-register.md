@@ -1,6 +1,6 @@
 # Data, retention and supplier register
 
-Draft for legal review. This describes what the code does at commit `94e8e02`. Update it, and the privacy policy, whenever a table, supplier or region changes.
+Draft for legal review. This describes what the code does at commit `04d1d1f`. Update it, and the privacy policy, whenever a table, supplier or region changes.
 
 ## Personal information and how long it stays
 
@@ -25,6 +25,7 @@ Draft for legal review. This describes what the code does at commit `94e8e02`. U
 | Security events | `security_events` | 24 months | None |
 | Use counters, which can include a mobile number | `private.rate_limits` | Daily job, 2 days | None |
 | Failed-page diagnostics (mostly not personal) | `extraction_diagnostics` | Daily job, 30 days | None |
+| Close looks at a store page: who asked, cleaned list of requests, picture of the page, and an administrator's own visit if they add it | `browser_diagnoses` | Tracker, 30 days | No cookies, headers, parameter values or answers are kept. Deletion stops while no tracker is running. |
 | Failures at stores (not personal) | `failure_events` | Daily job, 90 days | None |
 | Staff member who entered or approved a price, with a note | `price_observations` | Never | Only staff can read it. Set an end date. |
 
