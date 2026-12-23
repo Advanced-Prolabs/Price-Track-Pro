@@ -38,13 +38,10 @@ describe.concurrent("pages that build themselves", () => {
   });
   it("sorts every other amount by what it means", async () => { const { result: r } = await open("/many"); expect(r).toMatchObject({ originalCents: 32900, memberCents: 22900, deliveryCents: 1200 }); expect([...new Set(r.candidates.map((c) => c.kind))]).toEqual(expect.arrayContaining(["current", "original", "member", "instalment", "delivery", "bundle", "saving"])); });
   it("never confirms a price that keeps changing", async () => { const r = await open("/flicker"); expect(r.insight!.readiness!.outcome).toBe("price_unstable"); expect(r.result.status).not.toBe("confirmed"); });
-  it("accepts the cookie banner, even a late one in a hidden part of the page, and remembers the answer", async () => {
-    const { unpackSnapshot } = await import("../src/snapshot"), title = (r: Awaited<ReturnType<typeof open>>) => /<title>(.*?)<\/title>/.exec(unpackSnapshot(r.insight!.snapshot!).html)![1];
-    expect(title(await open("/cookies", { keepSnapshot: true }))).toBe("accepted");
-    const late = await open("/late-cookies", { keepSnapshot: true }); expect(brief(late)).toMatchObject({ status: "confirmed", cents: 24900 }); expect(title(late)).toBe("accepted");
-    expect(title(await open("/late-cookies", { keepSnapshot: true }))).toBe("remembered");
-  });
   it("moves the pointer and scrolls, so a price that waits for that is shown", async () => { expect(brief(await open("/pointer"))).toMatchObject({ status: "confirmed", cents: 24900 }); });
+  it.each(["/check-page", "/late-check"])("%s: never points at, scrolls or clicks a human check", async (path) => {
+    expect(brief(await open(path))).toMatchObject({ status: "blocked", reason: "challenge", cents: null }); expect([...shop.hits.keys()].filter((k) => k.startsWith(`/touched${path}`) && !k.includes("-before"))).toEqual([]);
+  });
   it("stops at once when a page turns into a human check", async () => { const t = Date.now(), r = await open("/js-check"); expect(brief(r)).toMatchObject({ status: "blocked", reason: "challenge" }); expect(Date.now() - t).toBeLessThan(8000); });
   it("reads the chosen variant, its price and its stock", async () => { expect((await open("/variants?variant=2", { variantKey: "2" })).result).toMatchObject({ status: "confirmed", amountCents: 29900, stock: "out_of_stock" }); expect((await open("/variants", { variantKey: "9" })).result.reason).toBe("variant_not_found"); });
   it("keeps the currency the page states, and reads stock", async () => { expect((await open("/usd")).result).toMatchObject({ status: "confirmed", currency: "USD" }); expect((await open("/sold-out")).result).toMatchObject({ amountCents: 24900, stock: "out_of_stock" }); });
@@ -123,5 +120,15 @@ describe("keeping browsers healthy", () => {
   it("queues beyond its limit and never exceeds it", async () => {
     const s = new ExtractionService({ contactUrl: "https://ptp.example/bot", allowHosts: new Set([shop.host]), sandbox: false, browserSlots: 2 }); await s.start(); let most = 0; const t = setInterval(() => { most = Math.max(most, s.stats().busy); }, 50);
     try { const all = await Promise.all(Array.from({ length: 6 }, (_, i) => s.extract({ url: `http://${shop.host}/products/${i + 1}`, order: ["browser"] }))); expect(all.map((r) => r.result.amountCents)).toEqual([11000, 12000, 13000, 14000, 15000, 16000]); expect(most).toBe(2); } finally { clearInterval(t); await s.stop(); }
+  });
+});
+
+// Alone, because a human check met by another test at the same address makes the reader forget its cookies.
+describe("cookies that last", () => {
+  it("accepts the cookie banner, even a late one in a hidden part of the page, and remembers the answer", async () => {
+    const { unpackSnapshot } = await import("../src/snapshot"), title = (r: Awaited<ReturnType<typeof open>>) => /<title>(.*?)<\/title>/.exec(unpackSnapshot(r.insight!.snapshot!).html)![1];
+    expect(title(await open("/cookies", { keepSnapshot: true }))).toBe("accepted");
+    const late = await open("/late-cookies", { keepSnapshot: true }); expect(brief(late)).toMatchObject({ status: "confirmed", cents: 24900 }); expect(title(late)).toBe("accepted");
+    expect(title(await open("/late-cookies", { keepSnapshot: true }))).toBe("remembered");
   });
 });

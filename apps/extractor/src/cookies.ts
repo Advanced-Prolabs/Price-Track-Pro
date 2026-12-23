@@ -59,13 +59,16 @@ export const consentWall = (page: Page): Promise<boolean> => page.evaluate(() =>
 /**
  * Reads down the page the way a shopper does: the pointer goes to the product's name, the wheel moves down and back up.
  * Many shops load prices, options and pictures only then. This makes pages load. It doesn't hide what we are: the
- * browser gives our own name, and a store's refusal still ends the visit.
+ * browser gives our own name, and a store's refusal still ends the visit. `clear` is asked before every movement: a page
+ * that asks for a human check is never touched.
  */
-export async function lookAround(page: Page): Promise<void> {
+export async function lookAround(page: Page, clear: () => Promise<boolean>): Promise<void> {
   try {
     const h = await page.locator("h1").first().boundingBox({ timeout: 1500 }).catch(() => null);
+    if (!(await clear())) return;
     if (h) await page.mouse.move(Math.min(h.x + h.width / 2, 1200), Math.max(5, Math.min(h.y + h.height / 2, 850)), { steps: 12 }); else await page.mouse.move(640, 420, { steps: 12 });
-    for (let i = 0; i < 3; i++) { await page.mouse.wheel(0, 450); await page.waitForTimeout(150); }
+    for (let i = 0; i < 3; i++) { if (!(await clear())) return; await page.mouse.wheel(0, 450); await page.waitForTimeout(150); }
+    if (!(await clear())) return;
     await page.mouse.wheel(0, -1350); await page.waitForTimeout(150);
     await page.evaluate(() => window.scrollTo(0, 0));
   } catch { /* A page that moves on while we look is read as it is. */ }

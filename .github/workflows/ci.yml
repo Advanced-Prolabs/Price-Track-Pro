@@ -34,3 +34,16 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with: { name: failed-journeys, path: apps/web/test-results }
+  # The price checker for a person's own computer: built, then started with Microsoft Edge on a real Windows machine.
+  checker-on-windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/checker/build.mjs "$env:RUNNER_TEMP/Price Track Pro checker" (Get-Command node).Source
+      - shell: cmd
+        run: call "%RUNNER_TEMP%\Price Track Pro checker\Start price checker.cmd" --self-test

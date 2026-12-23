@@ -50,3 +50,8 @@ Then open `/admin`. We recommend turning on two-step sign-in under My sign-in th
 ## Rolling back
 
 Website: promote the previous deployment in Vercel. Services: roll back in Render. Database: migrations only move forward, so write a new one that undoes the change.
+
+## Running the checker on your own computer
+Until Render is set up, the same reader and tracker can run on a Windows computer with Microsoft Edge. Vercel's fair use rules exclude scrapers, and Supabase's acceptable use policy excludes scraping that goes against a store's terms or robots.txt or has no explicit authorisation, so neither hosts the reader. That Supabase rule also covers storing such data, so ask the stores for permission, or use their feeds, before opening to the public.
+
+Build it with `node scripts/checker/build.mjs <folder> <path to a Windows node.exe>`, using a node.exe whose SHA-256 matches nodejs.org. The reader runs as its own process, listens on 127.0.0.1 only and never receives the database password. The address is saved in the person's Windows user folder; `"Start price checker.cmd" --forget` asks for it again. `--self-test` opens one page without a database. Don't run it against a test database that holds made-up product pages: it would visit them.

@@ -42,7 +42,7 @@ export const REASONS: Record<string, string> = {
   render_failed: "The page didn't finish loading.",
   consent_required: "The store's cookie notice is in the way of the price.",
   unsupported_content: "This link isn't a web page.",
-  worker_unavailable: "Price checks are not running right now. Try again later.",
+  worker_unavailable: "Price checks weren't running, so this page was never opened. Paste the link again when they are.",
   internal: "Something went wrong on our side. Try again, or contact support if it keeps happening.",
 };
 export const reason = (r: string | null | undefined) => REASONS[r ?? ""] ?? "We couldn't read this page.";
