@@ -13,3 +13,4 @@ supabase/.branches/
 *.tsbuildinfo
 next-env.d.ts
 .vercel
+apps/web/public/price-track-pro-extension.zip

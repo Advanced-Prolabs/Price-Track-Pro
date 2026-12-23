@@ -66,3 +66,8 @@ Build it with `node scripts/checker/build.mjs <folder> <path to a Windows node.e
 - **Home network:** no ports are published, and the reader's address checks refuse private addresses, `host.docker.internal` included. `docker/check.mjs` checks this inside the container, and looks inside a hidden and a visible browser. It runs in Checks.
 - **Email and SMS:** put the settings from `render.yaml`'s last comment in `alerts.env` beside the start file.
 - **Not covered by Checks:** Docker Desktop itself. GitHub's Windows machines can't run Linux containers, so only the start file runs there, with a stand-in for Docker.
+
+## The Capture Product extension
+`pnpm --filter @ptp/web build` also builds `apps/extension` and serves it as `/price-track-pro-extension.zip`. It talks only to the address it was built for: `NEXT_PUBLIC_APP_URL`, else Vercel's production address. After the website moves to another domain, customers need a new copy. `node apps/extension/build.mjs <folder> <zip file>` makes one by hand.
+
+The fixed `key` in `static/manifest.json` gives every copy the same ID, and `/api/capture` accepts only that ID. The Chrome Web Store gives its own ID when the extension is published there, so put that ID in `CAPTURE_EXTENSION_IDS` in Vercel then. A tracker older than this change leaves captures waiting, and customers read that the price is saved but not in their history yet.

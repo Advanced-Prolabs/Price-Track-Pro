@@ -13,8 +13,8 @@ export interface Recorded { observationId: string | null; assessment: Assessment
 
 const identityOf = (p: Partial<ProductIdentity> | null | undefined): ProductIdentity => ({ ...emptyIdentity(), ...p });
 
-/** Finds or creates the shared product for a listing. A doubtful match is left for a person. */
-export async function linkProduct(tx: Tx, listingId: string, id: ProductIdentity): Promise<string | null> {
+/** Finds or creates the shared product for a listing. A doubtful match is left for a person. `findOnly` changes nothing that is shared. */
+export async function linkProduct(tx: Tx, listingId: string, id: ProductIdentity, findOnly = false): Promise<string | null> {
   if (!id.name) return null;
   const brand = normaliseBrand(id.brand), models = modelsOf(id);
   const keys = [...id.gtins.map((g) => ["gtin", g]), ...(brand ? models.map((m) => ["brand_model", `${brand}:${m}`]) : [])] as [string, string][];
@@ -27,7 +27,7 @@ export async function linkProduct(tx: Tx, listingId: string, id: ProductIdentity
     [keys.map((k) => k[0]), keys.map((k) => k[1]), id.name]);
   const scored = rows.map((p) => ({ id: p.id as string, m: matchProducts(identityOf({ name: p.name, brand: p.brand, model: p.model, colour: p.colour, size: p.size, gtins: p.gtins }), id) }));
   const same = scored.filter((s) => s.m.decision === "same").sort((a, b) => b.m.confidence - a.m.confidence)[0];
-  let productId = same?.id;
+  let productId = same?.id; if (!productId && findOnly) return null;
   if (!productId) {
     const confidence = id.gtins.length ? 95 : brand && models.length ? 90 : 40;
     productId = (await tx.query(`insert into products (name, brand, brand_key, model, category, colour, size, image_url, identity_confidence) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`,
@@ -35,24 +35,24 @@ export async function linkProduct(tx: Tx, listingId: string, id: ProductIdentity
     const maybe = scored.filter((s) => s.m.decision === "review").sort((a, b) => b.m.confidence - a.m.confidence)[0];
     if (maybe) await tx.query(`insert into product_match_reviews (listing_id, suggested_product_id, origin, note) values ($1,$2,'system',$3)`, [listingId, maybe.id, `${maybe.m.confidence}%: ${maybe.m.reasons.join(", ")}`]);
   }
-  for (const [t, v] of keys) await tx.query(`insert into product_identifiers values ($1,$2,$3) on conflict do nothing`, [t, v, productId]);
+  if (!findOnly) for (const [t, v] of keys) await tx.query(`insert into product_identifiers values ($1,$2,$3) on conflict do nothing`, [t, v, productId]);
   await tx.query(`update product_listings set product_id = $2, match_status = 'matched', match_confidence = $3, match_basis = $4 where id = $1 and match_status <> 'confirmed'`, [listingId, productId, same?.m.confidence ?? 100, same?.m.basis ?? "first_listing"]);
   return productId;
 }
 
 /** Writes one reading, updates the listing and raises alerts, all in the caller's transaction. */
-export async function recordReading(tx: Tx, o: { listingId: string; jobId: string; result: ExtractionResult; now: Date; retryAfterSeconds?: number | null; by?: string | null; channel?: SourceMethod | null; provenance?: Record<string, unknown> | null }): Promise<Recorded> {
+export async function recordReading(tx: Tx, o: { listingId: string; jobId: string; result: ExtractionResult; now: Date; retryAfterSeconds?: number | null; by?: string | null; channel?: SourceMethod | "assisted" | null; provenance?: Record<string, unknown> | null; /** The customer confirmed this price on their own screen. */ agreed?: boolean }): Promise<Recorded> {
   const { result: r, now } = o;
   const l = (await tx.query(`select * from product_listings where id = $1 for update`, [o.listingId])).rows[0] as ListingRow;
   const recent = (await tx.query(`select amount_cents from price_observations where listing_id = $1 and status = 'confirmed' and observed_at > $2::timestamptz - interval '120 days' order by observed_at desc limit 20`, [l.id, now])).rows.map((x) => x.amount_cents as number);
   const base: Baseline | null = l.current_cents !== null && l.currency ? { amountCents: l.current_cents, currency: l.currency, observedAt: l.last_confirmed_at ?? now, recentCents: recent, product: l.identity?.name ? identityOf(l.identity) : null } : null;
   // A price a person saw counts as the second look that a large change needs. A slipped decimal point is still held.
-  const a = assessObservation(r, base, r.method === "human" ? 1 : r.amountCents !== null && l.held_cents === r.amountCents ? l.held_count : 0);
+  const a = assessObservation(r, base, r.method === "human" || o.agreed ? 1 : r.amountCents !== null && l.held_cents === r.amountCents ? l.held_count : 0);
 
   let productId = l.product_id;
-  if (!productId && ["confirmed", "probable"].includes(a.status)) productId = await linkProduct(tx, l.id, r.product);
+  if (!productId && ["confirmed", "probable"].includes(a.status)) productId = await linkProduct(tx, l.id, r.product, o.channel === "assisted"); // What a customer's browser sent never changes the shared products.
 
-  const unchanged = await sameAsLast(tx, l, a, r, now); // A page is read 288 times a day. A price that stays the same is written every six hours.
+  const unchanged = o.channel === "assisted" ? null : await sameAsLast(tx, l, a, r, now); // A page is read 288 times a day. A price that stays the same is written every six hours.
   const ins = unchanged ? { rows: [{ id: unchanged }] } : await tx.query(
     `insert into price_observations (listing_id, retailer_id, product_id, job_id, observed_at, status, amount_cents, currency, original_cents, discount_pct, member_cents, delivery_cents, stock, confidence, method, adapter_id, adapter_version, variant_key, source_url, reason, signals, reviewed_by, reviewed_at, channel, provenance, price_type)
      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22::uuid,case when $22::uuid is not null then $5::timestamptz end,$23,$24,$25) on conflict (job_id) do nothing returning id`,
