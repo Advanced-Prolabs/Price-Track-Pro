@@ -73,4 +73,7 @@ jobs:
       - run: node docker/build.mjs "$env:RUNNER_TEMP/Price Track Pro for Docker"
       - shell: cmd
         run: docker compose -f "%RUNNER_TEMP%\Price Track Pro for Docker\app\docker\compose.yaml" --profile setup config --quiet
-      - run: node docker/check-start-file.mjs "$env:RUNNER_TEMP/Price Track Pro for Docker"
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/checker/build.mjs "$env:RUNNER_TEMP/Zip version"
+      - run: node docker/check-start-file.mjs "$env:RUNNER_TEMP/Price Track Pro for Docker" "$env:RUNNER_TEMP/Zip version/Start price checker.cmd"

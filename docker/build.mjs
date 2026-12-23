@@ -13,7 +13,9 @@ const PARTS = ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfi
 const tar = execFileSync("git", ["-c", "core.autocrlf=false", "archive", "HEAD", ...PARTS], { cwd: root, maxBuffer: 1e8 });
 execFileSync("tar", ["-xf", "-", "-C", app], { input: tar });
 
-const cmd = (name, lines) => writeFileSync(join(out, name), ["@echo off", "title Price Track Pro price checker", `cd /d "%~dp0"`, ...lines, ""].join("\r\n"));
+const cmd = (name, lines) => writeFileSync(join(out, name), ["@echo off", "title Price Track Pro price checker", `cd /d "%~dp0"`,
+  // Opened from inside the zip file, Windows unpacks this one file and nothing else.
+  `if not exist "app\\docker\\compose.yaml" (`, "  echo The zip file hasn't been extracted yet, so nothing was started.", "  echo Close this window, right-click the zip file, choose Extract All, and open this file in the new folder.", `  if not defined PTP_NO_PAUSE pause`, "  exit /b 1", ")", ...lines, ""].join("\r\n"));
 const compose = `call docker compose -f "app\\docker\\compose.yaml"`, wait = "if not defined PTP_NO_PAUSE pause";
 const ready = [
   "where docker >nul 2>nul", "if errorlevel 1 (", "  echo Docker Desktop isn't installed on this computer yet.", "  echo Install it from https://docs.docker.com/desktop/setup/install/windows-install/ and start this again.", "  goto failed", ")",
@@ -33,7 +35,7 @@ cmd("Stop price checker.cmd", [`${compose} down`, "if errorlevel 1 goto failed",
 cmd("Show activity.cmd", ["echo Close this window to stop looking. The price checker keeps running.", "echo.", `${compose} logs --follow --tail 50`]);
 writeFileSync(join(out, "Read me.txt"), ["Price Track Pro price checker for Docker Desktop", "",
   "1. Install Docker Desktop: https://docs.docker.com/desktop/setup/install/windows-install/", "2. In its Settings, under General, turn on \"Start Docker Desktop when you sign in to your computer\".",
-  "3. Unzip this whole folder, then double-click \"Start price checker\". It asks for the database address and password once.", "",
+  "3. Right-click the zip file and choose Extract All. In the new folder, double-click \"Start price checker\". It asks for the database address and password once.", "",
   "Prices are checked while the computer is on, awake, signed in and running Docker Desktop. After a restart it carries on by itself.", "Run one price checker: this one, the one from the other zip file, or Render. A second one waits.", "",
   "It visits stores from your internet connection, says that it is Price Track Pro, and stops at a store that refuses.", "The price reader can't reach your home network and never receives the database password.", "The password is kept inside Docker on this computer. To remove it: docker volume rm ptp-checker_database", "",
   "Email and text alerts: put a file named alerts.env in this folder with the same settings Render would have, one NAME=value per line, then start it again.", ""].join("\r\n"));
