@@ -26,6 +26,9 @@ export async function startShops(tls: { key: Buffer; cert: Buffer }, controlPort
     if (host === "fixture-closed.com.au") return send(403, `<html><head><title>Just a moment...</title></head><body><div id="challenge-stage"></div></body></html>`);
     if (q.url === "/drill") return send(200, product(host));
     const n = /^\/products\/(\d)$/.exec(q.url ?? "")?.[1]; if (n) return send(200, lamp(Number(n)));
+    // Lamps whose price also arrives as data, in a list with other products.
+    const d = /^\/data\/(\d)$/.exec(q.url ?? "")?.[1]; if (d) return send(200, lamp(Number(d)).replace("</body>", `<script>console.error("Could not load recommendations for jo@example.com");fetch("/api/v1/stock?q=lamp&session=SECRET").then((r) => r.json())</script></body>`));
+    if (q.url?.startsWith("/api/v1/stock")) return send(200, JSON.stringify({ results: [1, 2, 3, 4].map((k) => ({ sku: `LX${k}00`, title: `Acme Lamp LX${k}00`, cost: { sellNow: 4900 + k * 1000 } })) }), "application/json");
     if (q.url === "/unclear") return send(200, unclear);
     if (q.url === "/challenge") return send(403, `<html><head><title>Just a moment...</title></head><body><div id="challenge-stage"></div></body></html>`);
     return send(404, "<html><head><title>Not found</title></head><body>Not found</body></html>");

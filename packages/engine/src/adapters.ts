@@ -1,8 +1,9 @@
 import type { CheerioAPI } from "cheerio";
 import { classifyContext } from "./classify";
 import { findMoney, parsePriceValue } from "./money";
+import { valuesAt } from "./data";
 import type { AdapterConfig } from "./config";
-import type { PriceCandidate, PriceKind } from "./types";
+import type { PriceCandidate, PriceKind, ProductIdentity } from "./types";
 
 /**
  * A retailer adapter is data plus small pure functions. It cannot run code supplied by an
@@ -58,7 +59,7 @@ export function adapterFor(url: string | URL, adapters = ADAPTERS): RetailerAdap
 }
 
 export interface AdapterHits { candidates: PriceCandidate[]; tried: number; matched: number }
-export function runSelectors($: CheerioAPI, adapter: RetailerAdapter, blobs: { label: string; body: unknown }[] = []): AdapterHits {
+export function runSelectors($: CheerioAPI, adapter: RetailerAdapter, blobs: { label: string; body: unknown }[] = [], product: ProductIdentity | null = null): AdapterHits {
   const out: PriceCandidate[] = [];
   const validated = adapter.validatedOn !== null;
   for (const s of adapter.selectors) {
@@ -74,7 +75,7 @@ export function runSelectors($: CheerioAPI, adapter: RetailerAdapter, blobs: { l
   }
   const paths = adapter.config?.dataPaths ?? [];
   for (const d of paths) {
-    const found = new Set(blobs.filter((b) => b.label === d.label).map((b) => cents(at(b.body, d.path), d.unit)).filter((c) => c !== null));
+    const found = new Set(blobs.filter((b) => b.label === d.label).flatMap((b) => valuesAt(b.body, d.path, product)).map((v) => cents(v, d.unit)).filter((c) => c !== null));
     if (found.size === 1) out.push({ amountCents: [...found][0]!, currency: null, kind: d.kind, source: "adapter", evidence: `${adapter.id}:${d.label}:${d.path}`.slice(0, 120), validated });
   }
   // A was-price is only there during a sale, so its absence says nothing about the page.
@@ -82,5 +83,4 @@ export function runSelectors($: CheerioAPI, adapter: RetailerAdapter, blobs: { l
   return { candidates: out, tried: needed.length, matched: got };
 }
 
-const at = (v: unknown, path: string): unknown => path.split(".").reduce<unknown>((o, k) => (typeof o === "object" && o !== null && Object.hasOwn(o, k) ? (o as Record<string, unknown>)[k] : undefined), v);
 const cents = (v: unknown, unit: "dollars" | "cents") => unit === "dollars" ? parsePriceValue(v) : typeof v === "number" && Number.isInteger(v) && v > 0 ? v : null;

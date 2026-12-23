@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./visit": "./src/visit.ts",
     ".": "./src/index.ts"
   },
   "scripts": {

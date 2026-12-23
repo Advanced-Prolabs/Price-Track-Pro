@@ -23,6 +23,13 @@ export async function startShop(): Promise<Shop> {
       case "/promo": return html(shell(ld("199.00"), `<div id="p"><span class="price">$249</span></div>${buy}<script>setTimeout(()=>{${put(`<s>$249</s> <span class="sale-price" style="font-size:32px">$199</span>`)}},450)</script>`));
       case "/api/price": return void setTimeout(() => json({ name: NAME, sku: "D1", pricing: { now: 249 } }), 900);
       case "/fetches": return html(shell(ld("249.00"), `<div id="p"><span class="price">$299</span></div>${buy}<script>fetch('/api/price').then(r=>r.json()).then(d=>{document.getElementById('p').innerHTML='<span class="price">$'+d.pricing.now+'</span>'})</script>`));
+      // Pages whose data answers go well, fail, or are refused.
+      case "/api/v2/stock": return json({ results: [{ sku: "Z9", title: "Another Thing Z900", cost: { sellNow: 24900 } }, { sku: "D1", title: NAME, cost: { ticket: 32900, sellNow: 24900 }, inStock: true }] });
+      case "/data": return html(shell(ld("249.00"), `<div class="price">$249</div>${buy}<script>console.error('Lost jo@example.com token=abcdef123456');console.warn('slow');fetch('/api/v2/stock?session=SECRET-VALUE&sku=D1').then(r=>r.json());fetch('/api/v2/stock',{method:'POST',body:'SECRET-BODY'});document.cookie='sid=SECRET-COOKIE'</script><img src="/lamp.jpg">`));
+      case "/api/broken": r.writeHead(500); return r.end("{}");
+      case "/data-fails": return html(shell("", `<div id="p"></div>${buy}<script>fetch('/api/broken').then(r=>r.json()).then(d=>missing.value)</script>`));
+      case "/api/closed": r.writeHead(403); return r.end("{}");
+      case "/data-refused": return html(shell("", `<div id="p"></div>${buy}<script>fetch('/api/closed').then(()=>{})</script>`));
       case "/lazy": return html(shell(ld("249.00"), `<div style="height:300px"></div><div id="p"></div><div style="height:2500px"></div><script>addEventListener('scroll',()=>{if(scrollY>100){${put(`<span class="price">$249</span>${buy}`)}}})</script>`));
       case "/noisy": return html(shell(ld("249.00"), `<div id="p"></div><script>setInterval(()=>fetch('/ping?'+Math.random()).catch(()=>{}),150);setTimeout(()=>{${put(`<span class="price">$249</span>${buy}`)}},300)</script>`));
       case "/ping": open.add(r); return; // Never answers, like some analytics.

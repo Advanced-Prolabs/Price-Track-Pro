@@ -18,3 +18,5 @@ export * from "./failure";
 export * from "./sources";
 export * from "./platform";
 export * from "./feeds";
+export * from "./visit";
+export * from "./data";

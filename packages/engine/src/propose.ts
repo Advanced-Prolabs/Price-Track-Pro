@@ -2,6 +2,7 @@ import * as cheerio from "cheerio";
 import type { AnyNode } from "domhandler";
 import { DEFAULT_CONFIG, safeSelector, type AdapterConfig, type ConfigKind } from "./config";
 import { joinCents } from "./dom";
+import { pathsTo } from "./data";
 import { embeddedJson } from "./embedded";
 import { labelOf } from "./extract";
 import { findMoney, parsePriceValue } from "./money";
@@ -48,22 +49,6 @@ function elementsShowing($: Api, cents: number): El[] {
   return out;
 }
 
-const PRICE_KEY = /price|amount|cost|sell|now/i, NOT_PRICE = /was|rrp|list|old|compare|save|saving|delivery|shipping|from|min|max|week|month|instal|member/i;
-function pathsTo(body: unknown, cents: number): { path: string; unit: "dollars" | "cents" }[] {
-  const out: { path: string; unit: "dollars" | "cents" }[] = [], stack: [unknown, string, number][] = [[body, "", 0]]; let seen = 0;
-  while (stack.length && seen++ < 20_000 && out.length < 3) {
-    const [v, p, d] = stack.pop()!;
-    // Lists are skipped: a position in a list is not a dependable address.
-    if (typeof v !== "object" || v === null || Array.isArray(v) || d > 10) continue;
-    for (const [k, x] of Object.entries(v)) {
-      if (!/^[\w$-]+$/.test(k)) continue; const path = p ? `${p}.${k}` : k;
-      if (typeof x === "object") stack.push([x, path, d + 1]);
-      else if (PRICE_KEY.test(k) && !NOT_PRICE.test(path)) { if (typeof x === "number" && Number.isInteger(x) && x === cents) out.push({ path, unit: "cents" }); else if (parsePriceValue(x) === cents) out.push({ path, unit: "dollars" }); }
-    }
-  }
-  return out;
-}
-
 export interface Proposal { config: AdapterConfig; basis: string[]; priceCents: number | null }
 /**
  * Suggests how to read a store from one page whose price is already known: confirmed by agreeing signals, or by a
@@ -84,7 +69,7 @@ export function proposeConfig(page: PageSnapshot, r: ExtractionResult, o: { stat
     if (o.picked && safeSelector(o.picked)) { c.selectors.push({ kind: "current", css: o.picked }); basis.push(`a person pointed at the price: ${o.picked}`); } else add("current", price);
     if (r.originalCents) add("original", r.originalCents);
     const blobs = [...embeddedJson($), ...page.networkJson.map((n) => ({ label: labelOf(n.url), body: n.body }))];
-    for (const b of blobs) { if (c.dataPaths.length >= 2 || !/^[\w$.\-/*]{1,80}$/.test(b.label)) continue; const p = pathsTo(b.body, price)[0]; if (p) { c.dataPaths.push({ kind: "current", label: b.label, ...p }); basis.push(`price found in page data at ${b.label}: ${p.path}`); } }
+    for (const b of blobs) { if (c.dataPaths.length >= 2 || !/^[\w$.\-/*]{1,80}$/.test(b.label)) continue; const p = pathsTo(b.body, price, r.product)[0]; if (p && !c.dataPaths.some((d) => d.label === b.label && d.path === p.path)) { c.dataPaths.push({ kind: "current", label: b.label, ...p }); basis.push(`price found in page data at ${b.label}: ${p.path}`); } }
     if (page.method === "browser") c.ready.selector = c.selectors.find((s) => s.kind === "current")?.css ?? null;
   }
   // Allow twice what this page took, within limits.

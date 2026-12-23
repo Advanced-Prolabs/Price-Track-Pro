@@ -7,6 +7,7 @@ import { embeddedJson, readEmbedded } from "./embedded";
 import { coloursOf, capacitiesOf, emptyIdentity, mergeIdentity, modelFromTitle } from "./identity";
 import { discountPct } from "./money";
 import { readJsonLd, readMeta, readMicrodata } from "./structured";
+import { pathLabel } from "./visit";
 import type { Currency, ExtractionMethod, ExtractionResult, FailureReason, ObservationStatus, PageSnapshot, PriceCandidate } from "./types";
 
 export interface ExtractOptions {
@@ -25,8 +26,11 @@ export function emptyResult(url: string, status: ObservationStatus, reason: Fail
   };
 }
 
+/** Raise this when a change can alter how a saved page is read. Every store's rules in use are then replayed on its saved pages. */
+export const RULES_VERSION = 2;
+
 /** A request path with its changing parts replaced, so that one name fits every product. */
-export const labelOf = (url: string) => new URL(url).pathname.split("/").map((s) => (/\d/.test(s) && !/^v\d+$/.test(s)) || s.length > 24 ? "*" : s).join("/").slice(0, 80);
+export const labelOf = (url: string) => pathLabel(new URL(url).pathname);
 
 /** Only an Australian site that never names another currency may be read as AUD. */
 function siteCurrency(page: PageSnapshot, seen: PriceCandidate[]): Currency | null {
@@ -54,13 +58,14 @@ export function extractFromPage(page: PageSnapshot, opts: ExtractOptions = {}): 
   const blobs = embeddedJson($);
   const network0 = page.networkJson.map((n) => ({ label: labelOf(n.url), body: n.body }));
   joinCents($);
-  const hits = runSelectors($, adapter, [...blobs, ...network0]), adapterHits = hits.candidates;
+  const described = [ld, micro, meta].reduce((id, s) => mergeIdentity(id, s.identity), emptyIdentity()), h1 = $("h1").first().text().trim();
+  const hits = runSelectors($, adapter, [...blobs, ...network0], h1 ? mergeIdentity(described, { name: h1 }) : described), adapterHits = hits.candidates;
   for (const css of adapter.config?.ignore ?? []) $(css).not("script,html,head,body,main").remove();
   prepareDom($);
   const dom = readDom($);
   const rendered = readRendered(page.rendered);
 
-  let product = [ld, micro, meta].reduce((id, s) => mergeIdentity(id, s.identity), emptyIdentity());
+  let product = described;
   if (dom.heading) product = mergeIdentity(product, { name: dom.heading });
   const embedded = readEmbedded(blobs, product, "embedded");
   const network = readEmbedded(network0, product, "network");
