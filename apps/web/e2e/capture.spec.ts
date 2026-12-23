@@ -37,6 +37,9 @@ test("a store that refuses us is followed through the customer's own browser", a
     await page.getByLabel("Product link").fill(SAW); await page.getByRole("button", { name: "Track price" }).click(); await expect(page.getByText(MESSAGE)).toBeVisible({ timeout: 60_000 }); await shot(page, "offer");
     expect(await page.getByRole("link", { name: "Open product" }).first().getAttribute("href")).toBe(SAW);
 
+    // The refused product waits on the refresh page before any capture, and the home screen leads there.
+    await page.goto("/refresh"); await expect(page.getByText("1 price needs a capture.")).toBeVisible(); const waiting = page.getByRole("main").getByRole("listitem").filter({ has: page.locator('a[href^="/products/"]') }); await expect(waiting).toHaveCount(1); await expect(waiting.getByText("Not captured yet")).toBeVisible(); expect(await waiting.getByRole("link", { name: "Open product" }).getAttribute("href")).toBe(SAW); await shot(page, "refresh-first");
+
     const store = await c.newPage(); await store.goto(SAW); await expect(store.getByText("$259.00")).toBeVisible();
     asked.length = 0; let pop = await button(c, store); await expect(pop.getByRole("heading", { name: "One thing first" })).toBeVisible(); await pop.close();
     expect(asked, "nothing about the page before the agreement").toEqual([null]);
