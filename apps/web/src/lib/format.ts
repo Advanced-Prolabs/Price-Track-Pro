@@ -25,7 +25,7 @@ export const REASONS: Record<string, string> = {
   challenge: "This store asked for a human check, so we stopped.",
   login_required: "This page needs a sign-in, so we can't read it.",
   rate_limited: "This store asked us to slow down. We'll try again later.",
-  blocked_recently: "This store refused our last check, so we're waiting a day before we ask again.",
+  blocked_recently: "This store refused our last check, so we're waiting before we ask again.",
   not_found: "This page no longer exists. Check the link.",
   not_a_product_page: "This doesn't look like a page for one product. Open the product itself and copy that link.",
   no_price: "We couldn't find a price on this page.",

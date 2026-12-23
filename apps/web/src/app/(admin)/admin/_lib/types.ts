@@ -13,7 +13,7 @@ export interface Health {
 }
 export interface Retailer {
   id: string; name: string; homepage: string | null; is_curated: boolean; known_issues: string | null; domains: string[] | null; listings: number; runs: number; ok: number;
-  policy: { access: string; terms_url: string | null; reviewed_at: string | null; review_note: string | null; allow_browser: boolean; allow_shared_history: boolean; min_interval_minutes: number; max_concurrency: number; min_delay_seconds: number; blocked_until: string | null; last_request_at: string | null };
+  policy: { access: string; terms_url: string | null; reviewed_at: string | null; review_note: string | null; allow_browser: boolean; allow_shared_history: boolean; min_interval_minutes: number; cooldown_hours?: number; max_concurrency: number; min_delay_seconds: number; blocked_until: string | null; last_request_at: string | null };
   adapter: { adapter_id: string; version: string | null; enabled: boolean; last_validated_at: string | null; last_success_at: string | null; last_failure_at: string | null; last_failure_reason: string | null };
 }
 export interface CustomerRow { id: string; display_name: string | null; email: string; verified: boolean; status: string; created_at: string; trial_status: string | null; trial_ends_at: string | null; subscription_status: string | null; source: string | null; current_period_end: string | null; plan: string | null; plan_code?: string; products: number }

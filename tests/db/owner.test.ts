@@ -145,6 +145,7 @@ describe("logs", () => {
     expect((await owner.client.from("app_logs").insert({ source: "website", level: "error", message: "x" })).error).toBeTruthy();
   });
   it("stops a flood of errors", async () => {
+    await db.query(`delete from app_logs where message = 'flood'`); // From an earlier run on the same database.
     await admin.from("app_logs").insert(Array.from({ length: 150 }, () => ({ source: "tracker", level: "warn", message: "flood" }))); expect((await one(`select count(*)::int as n from app_logs where message = 'flood'`)).n).toBeLessThanOrEqual(100);
   });
   it("records who changed what, without personal values, and can't be edited", async () => {

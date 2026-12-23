@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_CONFIG, emptyIdentity, emptyResult, type ExtractionResult } from "@ptp/engine";
-import { db, makeAdmin, makeListing, makeUser, watch } from "../../../tests/db/helpers";
+import { db, makeAdmin, makeUser, watch } from "../../../tests/db/helpers";
 import type { Insight, Replayer } from "../src/intelligence";
 import { runJob, type Extraction, type ExtractionRequest, type Extractor, type Job } from "../src/jobs";
 import { relayOperator, type OperatorBrowser } from "../src/operator";
@@ -51,7 +51,7 @@ describe("learning from readings", () => {
     const s = await store(); for (let i = 0; i < 3; i++) { await db.query(`update retailer_access_policies set blocked_until = null where retailer_id = $1`, [s.id]); await check(s.listings[0]!, res(null, { status: "blocked", reason: "challenge" })); }
     // While the pause lasts, a check that was already waiting is dropped without a visit.
     asked.length = 0; await check(s.listings[0]!, res(null, { status: "blocked", reason: "challenge" })); expect(asked).toEqual([]);
-    expect(await one(`select access, blocked_until > now() + interval '23 hours' as waits from retailer_access_policies where retailer_id = $1`, s.id)).toEqual({ access: "restricted", waits: true }); expect(await tasks(s.id)).toEqual([{ kind: "restricted_access", status: "open", occurrences: 3 }]);
+    expect(await one(`select access, blocked_until > now() + interval '95 hours' as waits from retailer_access_policies where retailer_id = $1`, s.id)).toEqual({ access: "restricted", waits: true }); expect(await tasks(s.id)).toEqual([{ kind: "restricted_access", status: "open", occurrences: 3 }]);
     expect(await rpc("admin_open_browser", { p_retailer: s.id, p_url: s.url(0), p_listing: null, p_task: null, p_reason: "look" })).toBe("store_closed"); expect(await rpc("admin_start_discovery", { p_url: s.url(0), p_domain: s.domain, p_reason: "look" })).toBe("store_closed");
     asked.length = 0; await check(s.listings[0]!, res(5000)); expect(asked).toEqual([]);
   });

@@ -3,9 +3,9 @@
 ```
 customer ─ website (Vercel) ─ Supabase (accounts, data, rules, job queue)
                                    │
-                              tracker (Render) ─ email and SMS providers
+     tracker (Render, or a person's own computer) ─ email and SMS providers
                                    │ private network, bearer token
-                              extractor (Render) ─ filtering proxy ─ stores
+                              extractor (same place) ─ filtering proxy ─ stores
 ```
 
 ## Decisions
@@ -20,7 +20,7 @@ customer ─ website (Vercel) ─ Supabase (accounts, data, rules, job queue)
 
 **Exact variants stay apart.** Listings share a product only through a barcode or an exact brand and model. Sizes and colours are separate products in one family. Unsure matches go to review.
 
-**Stores can say no.** The extractor names itself honestly, follows robots.txt, and does not solve CAPTCHAs, rotate proxies or sign in. A refusal is recorded and pauses every check of that store for a day. An administrator can switch to reviewed stores only.
+**Stores can say no.** The extractor names itself honestly, follows robots.txt, and does not solve CAPTCHAs, rotate proxies or sign in. A refusal is recorded and pauses every check of that store for its own `cooldown_hours` (24 by default), doubled each time it refuses again. An administrator can switch to reviewed stores only.
 
 **Store rules are learned, tested, then approved by a person.** After the first confirmed price at a store, one more visit suggests a configuration: price element, structured data paths, how long to wait. The tracker tests it on other products, and against known prices where there are any. A suggestion that ever contradicts a known price fails. A passing one waits for an administrator, who can also go back to an earlier version. Prices sent by customers are never used. Rules that aren't approved yet are used only in tests, and never write history.
 
@@ -28,7 +28,11 @@ customer ─ website (Vercel) ─ Supabase (accounts, data, rules, job queue)
 
 **The visible browser can look, not act.** It can scroll, click, go back and point at a price. It can't type, sign in, buy or open another site, and it closes when a store asks for a human check. It follows robots.txt and the store's spacing.
 
-**Any product link can be tracked, every 5 minutes.** One paste is one step: `track_link` queues a first look, and `private.follow_link` adds the page to the customer's list whatever that look finds. `monitoring_state` is the only source for what customers read: monitoring, verification pending, unavailable, gone, failing or late. A page counts as monitored only after a confirmed price. A store's own crawl delay and limit still win, one check serves every customer, and an unchanged price is stored every six hours.
+**Any product link can be tracked.** One paste is one step: `track_link` queues a first look, and `private.follow_link` adds the page to the customer's list whatever that look finds. `monitoring_state` is the only source for what customers read: monitoring, verification pending, unavailable, gone, failing or late. A page counts as monitored only after a confirmed price. A store's own crawl delay and limit still win, one check serves every customer, and an unchanged price is stored every six hours.
+
+**No fixed interval.** The next check is the longest of three times: what the customer's plan allows, what the store allows, and what our capacity allows. A store nobody has reviewed is checked once an hour at most; an administrator can change that for each store, with a reason. Above 80% of capacity every wait doubles, and above 100% it is four times as long. A store's crawl delay and `Retry-After` always win.
+
+**Each store can have its own browser settings.** `AdapterConfig.browser` holds the window size, language, time zone and whether the window is visible. Both kinds of window use the same extraction. There is no setting for another name, and an unknown one is refused.
 
 **The cheapest permitted source that is right.** `planSources` orders the store's feed, page data, public product data and the browser. A cheap source is trusted for 24 hours after it agreed with the browser, and set aside for seven days after a disagreement. Success, time, confidence and cost are counted for each source and store. Feeds and data providers are set up in the admin area with a written reason why we may use them. Their keys are tracker settings named `SOURCE_<NAME>`, never database values.
 

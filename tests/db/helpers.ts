@@ -35,7 +35,7 @@ export async function makeListing(o: { name?: string; cents?: number | null; ret
   const productId = o.productId ?? (await db.query(`insert into products (name) values ($1) returning id`, [o.name ?? "Test product"])).rows[0].id;
   const l = await db.query(`insert into product_listings (retailer_id, product_id, url, title, match_status, current_cents, currency, last_confirmed_at, next_check_at, stock)
     values ($1, $2, $3, $4, 'matched', $5, 'AUD', case when $5::int is null then null else now() end, now(), 'in_stock') returning id`,
-    [r.rows[0].id, productId, o.url ?? `https://www.thegoodguys.com.au/${Date.now()}-${n++}`, o.name ?? "Test product", o.cents === undefined ? 100000 : o.cents]);
+    [r.rows[0].id, productId, o.url ?? `https://www.thegoodguys.example/${Date.now()}-${n++}`, o.name ?? "Test product", o.cents === undefined ? 100000 : o.cents]);
   return { listingId: l.rows[0].id as string, productId: productId as string, retailerId: r.rows[0].id as string };
 }
 

@@ -63,7 +63,7 @@ export const RECOVERY: Record<FailureCategory, Recovery> = {
   captcha: halt(true, 1, "Stop. We don't solve human checks. Look for a feed or another permitted source, or have a person record the price."),
   automation_refused: halt(true, 1, "Stop. Look for a feed or another permitted source, or have a person record the price."),
   policy_restricted: halt(true, 1, "Stop. The store's published rules or our own setting don't allow this page to be visited."),
-  rate_limited: halt(false, null, "Stop until the time the store gives, then continue more slowly."),
+  rate_limited: halt(true, null, "Stop until the time the store gives, then continue more slowly."),
   temporary_outage: go(3, "retry", 6, "Try again with growing waits. The store or the network is having trouble."),
 };
 /** Seconds before the next try: 30, 120, 480, with a little spread so stores aren't visited in step. */

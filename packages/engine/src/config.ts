@@ -25,10 +25,13 @@ export interface AdapterConfig {
   block: Blockable[];
   /** Parts of the page whose prices never belong to the product. */
   ignore: string[];
+  /** How the browser is set up here: window size, language, time zone, and whether it runs in a visible window. It always gives our own name. */
+  browser: { width: number; height: number; locale: string; timezone: string; visible: boolean };
 }
 export const DEFAULT_CONFIG: AdapterConfig = {
   productPaths: [], method: "auto", selectors: [], dataPaths: [], currency: null, variantParam: null,
   ready: { selector: null, settleMs: 600, timeoutMs: 12_000 }, block: ["image", "media", "font"], ignore: [],
+  browser: { width: 1366, height: 900, locale: "en-AU", timezone: "Australia/Sydney", visible: false },
 };
 
 const KINDS = ["current", "sale", "original", "member"];
@@ -52,7 +55,7 @@ export function parseConfig(raw: unknown): { config: AdapterConfig; problems: st
   for (const p of list("productPaths", 10)) if (typeof p === "string" && /^\/[\w\-./*%+]{0,150}$/.test(p)) c.productPaths.push(p); else problems.push("a product path is not valid");
   if (raw.method !== undefined) { if (["auto", "static", "browser"].includes(raw.method as string)) c.method = raw.method as AdapterConfig["method"]; else problems.push("method is not valid"); }
   for (const s of list("selectors", 12)) if (isObj(s) && KINDS.includes(s.kind as string) && safeSelector(s.css)) c.selectors.push({ kind: s.kind as ConfigKind, css: s.css }); else problems.push("a selector is not valid");
-  for (const d of list("dataPaths", 12)) if (isObj(d) && KINDS.includes(d.kind as string) && typeof d.label === "string" && /^[\w$.\-/*]{1,80}$/.test(d.label) && typeof d.path === "string" && /^[\w$\-]+(\.[\w$\-]+){0,12}$/.test(d.path) && ["dollars", "cents"].includes(d.unit as string)) c.dataPaths.push({ kind: d.kind as ConfigKind, label: d.label, path: d.path, unit: d.unit as "dollars" | "cents" }); else problems.push("a data path is not valid");
+  for (const d of list("dataPaths", 12)) if (isObj(d) && KINDS.includes(d.kind as string) && typeof d.label === "string" && /^[\w$.\-/*]{1,80}$/.test(d.label) && typeof d.path === "string" && /^[\w$-]+(\.[\w$-]+){0,12}$/.test(d.path) && ["dollars", "cents"].includes(d.unit as string)) c.dataPaths.push({ kind: d.kind as ConfigKind, label: d.label, path: d.path, unit: d.unit as "dollars" | "cents" }); else problems.push("a data path is not valid");
   if (raw.currency != null) { c.currency = normaliseCurrency(raw.currency); if (!c.currency) problems.push("currency is not known"); }
   if (raw.variantParam != null) { if (typeof raw.variantParam === "string" && /^[\w-]{1,40}$/.test(raw.variantParam)) c.variantParam = raw.variantParam; else problems.push("variant parameter is not valid"); }
   if (raw.ready !== undefined) {
@@ -62,6 +65,14 @@ export function parseConfig(raw: unknown): { config: AdapterConfig; problems: st
   }
   if (raw.block !== undefined) c.block = list("block", 3).filter((b): b is Blockable => ["image", "media", "font"].includes(b as string) || (problems.push("block can hold image, media and font"), false));
   for (const s of list("ignore", 10)) if (safeSelector(s)) c.ignore.push(s); else problems.push("an ignored part is not valid");
+  if (raw.browser !== undefined) {
+    const b = isObj(raw.browser) ? raw.browser : (problems.push("browser is not valid"), {} as Record<string, unknown>);
+    for (const k of Object.keys(b)) if (!(k in c.browser)) problems.push(`browser.${k} is not a setting`); // There is no setting for another name or identity.
+    c.browser.width = int(b.width, 320, 1920, c.browser.width, "width"); c.browser.height = int(b.height, 480, 1400, c.browser.height, "height");
+    if (b.locale !== undefined) { if (typeof b.locale === "string" && /^[a-z]{2}(-[A-Z]{2})?$/.test(b.locale)) c.browser.locale = b.locale; else problems.push("locale is not valid"); }
+    if (b.timezone !== undefined) { try { new Intl.DateTimeFormat("en", { timeZone: String(b.timezone) }); c.browser.timezone = String(b.timezone); } catch { problems.push("time zone is not known"); } }
+    if (b.visible !== undefined) { if (typeof b.visible === "boolean") c.browser.visible = b.visible; else problems.push("visible must be true or false"); }
+  }
   return { config: c, problems };
 }
 

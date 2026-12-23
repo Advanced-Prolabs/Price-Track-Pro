@@ -38,6 +38,7 @@ export interface StructuredData {
 function parseLoose(text: string): unknown {
   const t = text.trim().replace(/^<!--|-->$/g, "").replace(/;\s*$/, "");
   try { return JSON.parse(t); } catch { /* retry below */ }
+  // eslint-disable-next-line no-control-regex -- stray control characters are exactly what is removed here
   try { return JSON.parse(t.replace(/[\u0000-\u001f]+/g, " ").replace(/,\s*([}\]])/g, "$1")); } catch { return null; }
 }
 

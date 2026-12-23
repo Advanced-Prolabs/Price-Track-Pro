@@ -9,8 +9,8 @@ export default defineConfig({
       project("engine", ["packages/engine/test/**/*.test.ts"]),
       project("extractor", ["apps/extractor/test/**/*.test.ts"], { testTimeout: 40_000, hookTimeout: 40_000 }),
       project("web", ["apps/web/test/**/*.test.ts"]),
-      { ...project("db", ["tests/db/**/*.test.ts"], { fileParallelism: false, testTimeout: 30_000, hookTimeout: 60_000 }), ...web },
-      project("worker", ["apps/worker/test/**/*.test.ts"], { fileParallelism: false, testTimeout: 60_000, hookTimeout: 60_000 }),
+      { ...project("db", ["tests/db/**/*.test.ts"], { globalSetup: ["tests/db/teardown.ts"], fileParallelism: false, testTimeout: 30_000, hookTimeout: 60_000 }), ...web },
+      project("worker", ["apps/worker/test/**/*.test.ts"], { globalSetup: ["tests/db/teardown.ts"], fileParallelism: false, testTimeout: 60_000, hookTimeout: 60_000 }),
     ],
   },
 });

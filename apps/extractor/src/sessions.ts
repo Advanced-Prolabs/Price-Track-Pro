@@ -58,7 +58,7 @@ export class OperatorSessions {
       return await this.view(s, null, true);
     } catch (e) {
       const refused = this.s?.watch.refused(); this.finish(); if (!this.s) release(); await browser?.close().catch(() => {}); this.s = null;
-      if ((e as { crash?: boolean }).crash) throw e; throw new Error(refused ? "page_not_allowed" : /timeout/i.test((e as Error).message) ? "timeout" : "page_did_not_open");
+      if ((e as { crash?: boolean }).crash) throw e; throw new Error(refused ? "page_not_allowed" : /timeout/i.test((e as Error).message) ? "timeout" : "page_did_not_open", { cause: e });
     } finally { this.opening = false; }
   }
 

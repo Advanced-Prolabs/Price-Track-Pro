@@ -103,7 +103,7 @@ export async function cancelPaid(_: FormState, f: FormData): Promise<FormState> 
 
 // Stores, checks and prices
 export async function saveRetailer(_: FormState, f: FormData) {
-  return run("admin_update_retailer", { p_id: id(f), p: { access: s(f, "access"), enabled: on(f, "enabled"), allow_browser: on(f, "allow_browser"), allow_shared_history: on(f, "allow_shared_history"), min_interval_minutes: int(f, "minutes"), max_concurrency: int(f, "max_concurrency"), min_delay_seconds: int(f, "min_delay"),
+  return run("admin_update_retailer", { p_id: id(f), p: { access: s(f, "access"), enabled: on(f, "enabled"), allow_browser: on(f, "allow_browser"), allow_shared_history: on(f, "allow_shared_history"), min_interval_minutes: int(f, "minutes"), cooldown_hours: int(f, "cooldown"), max_concurrency: int(f, "max_concurrency"), min_delay_seconds: int(f, "min_delay"),
     terms_url: s(f, "terms_url"), review_note: s(f, "review_note"), known_issues: s(f, "known_issues"), validated: on(f, "validated") }, ...reason(f) }, "Store updated.");
 }
 export async function retryJob(_: FormState, f: FormData) { return run("admin_retry_job", { p_job: id(f), ...reason(f) }, "New check queued."); }

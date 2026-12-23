@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { PageHead } from "@/components/ui";
-import { ago, reason } from "@/lib/format";
+import { ago } from "@/lib/format";
 import { Columns } from "../_components/columns";
 import { ExtractionTabs } from "../_components/nav";
 import { Bars, Figures, Filters, Panel, Pick, Table } from "../_components/parts";
