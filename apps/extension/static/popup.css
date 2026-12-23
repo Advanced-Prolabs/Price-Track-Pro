@@ -15,3 +15,5 @@ button.second:hover { background: #e2efeb; }
 .steps { padding-left: 20px; color: #52655f; }
 .steps .now { color: #10231f; font-weight: 600; }
 .tick { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: #e3f4e8; color: #0a7a35; font-weight: 700; font-size: 20px; }
+.more { display: grid; gap: 4px; }
+button.link { background: none; border: 0; color: #0b5d4e; text-decoration: underline; min-height: 32px; padding: 4px 0; text-align: left; }

@@ -35,6 +35,8 @@ export async function startShops(tls: { key: Buffer; cert: Buffer }, controlPort
       if (q.url === "/saw") return send(200, closed); if (q.url === "/app.js") return void setTimeout(() => send(200, closedApp, "text/javascript"), 150); if (q.url === "/api/price/DHS680Z") return json({ item: { sku: "DHS680Z", sellPrice: now } });
       if (q.url === "/api/details?sku=DHS680Z") return json({ item: { sku: "DHS680Z", name: SAW, wasPrice: 299 } }); if (q.url === "/api/stock/DHS680Z") return json({ sku: "DHS680Z", availability: "InStock" });
       if (q.url === "/api/account/me") return json({ name: "Samira Example", email: "samira@example.com", sku: "DHS680Z", price: 1 });
+      // One whose price is also published as data, so it is certain at once.
+      if (q.url === "/lamp") return send(200, lamp(5).replaceAll("99.00", money(prices[host]!)));
       if (q.url === "/check") return send(200, "<html><head><title>Just a moment...</title></head><body>Checking your browser</body></html>");
     }
     if (host === "fixture-closed.com.au") return send(403, `<html><head><title>Just a moment...</title></head><body><div id="challenge-stage"></div></body></html>`);

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, expect, test, type BrowserContext, type Page } from "@playwright/test";
@@ -8,9 +8,10 @@ import { db, setPrice, signIn } from "./support";
 
 const HOST = "fixture-closed.com.au", SAW = `https://${HOST}/saw`, SITE = "http://127.0.0.1:3000", MESSAGE = "This retailer requires assisted product capture. Open the product in your browser and click Capture Product. Price Track Pro will do the rest.";
 const folder = () => mkdtempSync(join(tmpdir(), "ptp-ext-"));
-/** The extension exactly as customers get it, with no extra rights. */
-async function browser(): Promise<BrowserContext> {
+/** The extension exactly as customers get it. With `allowed`, that one store is already allowed, since a test can't answer Chrome's own question. */
+async function browser(allowed?: string): Promise<BrowserContext> {
   const ext = folder(); execFileSync("node", ["../extension/build.mjs", ext], { env: { ...process.env, NEXT_PUBLIC_APP_URL: SITE } });
+  if (allowed) { const f = join(ext, "manifest.json"), m = JSON.parse(readFileSync(f, "utf8")) as { host_permissions: string[] }; m.host_permissions.push(`https://${allowed}/*`); writeFileSync(f, JSON.stringify(m)); }
   return chromium.launchPersistentContext(folder(), { channel: "chromium", ignoreHTTPSErrors: true, baseURL: SITE, viewport: { width: 1360, height: 900 }, locale: "en-AU", args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--enable-unsafe-extension-debugging", "--host-resolver-rules=MAP *.com.au 127.0.0.1:8098", "--ignore-certificate-errors", "--no-proxy-server"] });
 }
 /**
@@ -70,6 +71,27 @@ test("a store that refuses us is followed through the customer's own browser", a
     // The store's own check for people is never passed on or worked around.
     await again.goto(`https://${HOST}/check`); pop = await button(c, again); await pop.getByRole("button", { name: "Capture Product" }).click(); await expect(pop.getByText("Finish the store's own check on the page.")).toBeVisible({ timeout: 30_000 });
   } finally { await c.close(); }
+});
+test("a captured product's price is recorded when the customer opens its page, once they turn that on", async () => {
+  test.setTimeout(240_000); const LAMP = `https://${HOST}/lamp`; await setPrice(HOST, 9900); const c = await browser(HOST), badge = async () => (c.serviceWorkers()[0] ?? (await c.waitForEvent("serviceworker"))).evaluate(() => (globalThis as unknown as { chrome: { action: { getBadgeText(o: object): Promise<string> } } }).chrome.action.getBadgeText({}));
+  try {
+    const u = await makeUser({ trial: true }), page = await c.newPage(); await signIn(page, u.email); await expect(page).toHaveURL(/dashboard/); await page.goto("/capture"); await expect(page.getByText("4. Skip the click")).toHaveCount(0); await page.getByRole("button", { name: "I agree" }).click(); await expect(page.getByText("You agreed")).toBeVisible();
+    await page.goto("/dashboard"); await page.getByLabel("Product link").fill(LAMP); await page.getByRole("button", { name: "Track price" }).click(); await expect(page.getByText(MESSAGE)).toBeVisible({ timeout: 60_000 });
+    const store = await c.newPage(); await store.goto(LAMP); let pop = await button(c, store); await pop.getByRole("button", { name: "Capture Product" }).click(); await expect(pop.getByRole("heading", { name: "$99.00 recorded" })).toBeVisible({ timeout: 40_000 }); await pop.close(); await store.close();
+    const rows = async () => (await db.query(`select on_visit, status, (result ->> 'cents')::int as cents from captures where user_id = $1 order by created_at`, [u.id])).rows, later = () => db.query(`with c as (update captures set created_at = created_at - interval '4 days' where user_id = $1) update product_listings set last_confirmed_at = last_confirmed_at - interval '4 days' where owner_id = $1`, [u.id]);
+    expect(await rows()).toEqual([{ on_visit: false, status: "recorded", cents: 9900 }]); await later(); await setPrice(HOST, 8900);
+
+    // Off: opening the page records nothing. The small window leads to the agreement, and shows how much is due.
+    let again = await c.newPage(); await again.goto(LAMP); pop = await button(c, again); await expect(pop.getByRole("button", { name: "1 price needs a capture" })).toBeVisible(); expect(await badge()).toBe("1"); await expect(pop.getByRole("button", { name: "Record prices without a click" })).toBeVisible(); await shot(pop, "popup-due"); await pop.close();
+    await page.goto("/capture"); await shot(page, "visits"); await page.getByRole("button", { name: "I agree" }).click(); await expect(page.getByText("You agreed")).toHaveCount(2);
+    pop = await button(c, again); await expect(pop.getByText(`Prices at ${HOST} are recorded when you open your products.`)).toBeVisible(); await shot(pop, "popup-visits"); await pop.close(); await again.close(); expect(await rows()).toHaveLength(1);
+    again = await c.newPage(); let loads = 0; again.on("request", (r) => { if (r.isNavigationRequest()) loads++; }); await again.goto(LAMP); await expect.poll(rows, { timeout: 30_000 }).toEqual([{ on_visit: false, status: "recorded", cents: 9900 }, { on_visit: true, status: "recorded", cents: 8900 }]); expect(loads, "the page is never loaded again").toBe(1); await expect.poll(badge).toBe("");
+    pop = await button(c, again); await expect(pop.getByRole("heading", { name: "$89.00 recorded" })).toBeVisible(); await pop.close();
+
+    // Another page of the same store isn't theirs, so nothing is sent. Taking the agreement back ends it at once, whatever the extension still remembers.
+    await later(); await again.goto(SAW); await again.waitForTimeout(5000); expect(await rows()).toHaveLength(2); await page.goto("/capture"); await page.getByRole("button", { name: "Turn it off" }).click(); await expect(page.getByText("You agreed")).toHaveCount(1); await again.goto(LAMP); await again.waitForTimeout(5000); expect(await rows()).toHaveLength(2);
+    await page.goto("/products"); await page.getByRole("link", { name: "Acme Lamp LX500" }).click(); await expect(page.getByText("when you opened the page")).toHaveCount(1);
+  } finally { await c.close(); await setPrice(HOST, 25900); }
 });
 test("a store we can check needs no capture, and other websites can't use the address", async ({ request }) => {
   test.setTimeout(150_000); const c = await browser();

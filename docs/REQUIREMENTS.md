@@ -9,7 +9,8 @@ Follows the owner's Master Implementation Directive of 22 December 2026 (project
 | Price engine: several signals, confidence, statuses, unusual changes held | Tested | Real pages: The Good Guys 6 of 6 confirmed, JB Hi-Fi 0 of 6 |
 | Store adapters: JB Hi-Fi, The Good Guys, Harvey Norman, Bing Lee, Appliances Online | Appliances Online and The Good Guys work. The other three are switched off | The Good Guys has also refused at times, see below |
 | Browser intelligence: learned store rules, tests, approval, rollback, health | Tested | In the admin area under Browser intelligence |
-| Capture by the customer at stores that refuse us: extension, agreement, private prices, refresh, alerts | Tested with made-up shops | Not yet tried on a real store that refuses us. That needs a person's own Chrome |
+| Capture by the customer at stores that refuse us: extension, agreement, private prices, refresh, alerts | Tested with made-up shops | First real capture at a store that refuses us: JB Hi-Fi, 23 December 2026, by the owner |
+| Recording without a click when the customer opens a captured product, and prices due on the icon | Tested with made-up shops | Off until the customer agrees and allows the store. Silent or scheduled browsing is deliberately not built |
 | Blocked Retailer Intelligence: requests, reading rules, five classes, approval | Tested | In the admin area. Nothing is approved for reuse |
 | Tasks for a person, visible browser, price entry by a person | Tested | |
 | Schedules by demand and activity, sale periods, daily browser limit, cost estimates | Tested | Cost is an estimate from the hosting price you enter |

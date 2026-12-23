@@ -24,6 +24,7 @@ Draft for legal review. This describes what the code does at commit `195f778`. U
 | Use counters, which can include a mobile number | `private.rate_limits` | Daily job, 2 days | None |
 | Pages that customers captured, cleaned (`captures.page`) | `captures` | Daily job, 7 days (`capture_page_days`), up to 14 days if still waiting to be read, or at once when the agreement is taken back | The clean-up is automatic and can miss a personal detail in ordinary text |
 | Record of each capture: person, store, time, result | `captures` | 365 days (`capture_log_days`), or account deleted | None |
+| Addresses of a customer's captured products, and the number of prices due | The customer's own browser (extension storage) | Refreshed hourly; emptied at the next check after signing out; removed with the extension | Not on our systems |
 | Captured prices | `product_listings` with an `owner_id`, and their `price_observations` | Account deleted, or a daily job once the product is removed and 90 days have passed since the last capture | Visible to that customer, and to staff with `operations.read` |
 | Failed-page diagnostics (mostly not personal) | `extraction_diagnostics` | Daily job, 30 days | None |
 

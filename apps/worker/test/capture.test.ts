@@ -97,6 +97,23 @@ describe("what may be sent", () => {
   });
 });
 
+describe("a price recorded when the customer opens the page", () => {
+  const visit = (u: User, p: ReturnType<typeof madePage>) => u.client.rpc("capture_visited", { p_url: p.url, p_variant: "", p_page: p, p_extension: "1.1.0" }).then((r) => r.error?.message), allow = (u: User, yes = true) => u.client.rpc("set_consent", { p_purpose: "capture_on_visit", p_granted: yes, p_wording: "When I open a page" }), mine = async (u: User) => (await u.client.rpc("capture_products")).data as { on_visit: boolean; due: number; products: { url: string; variant: string }[] };
+  const older = (id: string) => db.query(`with c as (update captures set created_at = now() - interval '7 hours' where listing_id = $1) update product_listings set last_confirmed_at = now() - interval '7 hours' where id = $1`, [id]);
+  it("needs its own agreement, a product they captured before, and six hours in between", async () => {
+    const u = await customer(), other = await customer(), s = sku(), a = await capture(u, { sku: s }), page = madePage({ sku: s, cents: 78900 }); await older(a.listing);
+    expect(await visit(u, page)).toBe("capture_consent"); expect(await mine(u)).toEqual({ on_visit: false, due: 0, products: [] }); await allow(u); await allow(other);
+    expect((await mine(u)).products).toEqual([expect.objectContaining({ url: page.url, variant: "" })]); expect((await mine(other)).products).toEqual([]); expect(await visit(other, page)).toBe("not_found"); expect(await visit(u, madePage({ sku: sku() }))).toBe("not_found");
+    expect(await visit(u, page)).toBeUndefined(); while (await runCapture(db)); expect(await one(`select on_visit, status, kind from captures where listing_id = $1 order by created_at desc limit 1`, a.listing)).toEqual({ on_visit: true, status: "recorded", kind: "refresh" }); expect((await one(`select current_cents, next_check_at from product_listings where id = $1`, a.listing))).toEqual({ current_cents: 78900, next_check_at: null });
+    expect(await visit(u, page)).toBe("too_soon"); await older(a.listing); await allow(u, false); expect(await visit(u, page)).toBe("capture_consent"); await allow(u); await agree(u, false); expect(await visit(u, page)).toBe("capture_consent"); expect((await mine(u)).on_visit).toBe(false);
+  });
+  it("counts the prices that wait for a capture, as the refresh page does", async () => {
+    const u = await customer(), a = await capture(u, { sku: sku() }); expect((await mine(u)).due).toBe(0); await db.query(`update product_listings set last_confirmed_at = now() - interval '73 hours' where id = $1`, [a.listing]); expect((await mine(u)).due).toBe(1);
+    const l = await makeListing({ retailer: STORE, name: "Refused before", url: `https://www.thegoodguys.com.au/refused-${sku()}` }); await db.query(`update product_listings set last_status = 'blocked', last_checked_at = now() where id = $1`, [l.listingId]); await watch(u.id, [l.listingId]); expect((await mine(u)).due).toBe(2);
+    await db.query(`update retailer_access_policies set assisted = false where retailer_id = $1`, [store]); expect((await mine(u)).due).toBe(1);
+  });
+});
+
 describe("states that customers see", () => {
   const state = async (u: User, l: string) => (await u.client.from("product_listings").select("monitoring_state").eq("id", l).single()).data!.monitoring_state;
   it("never says that a captured product is being monitored", async () => {

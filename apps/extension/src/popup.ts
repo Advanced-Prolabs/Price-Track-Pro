@@ -1,4 +1,4 @@
-import { api, APP, keyOf, type CaptureMessage, type State } from "./state";
+import { api, APP, keyOf, mine, originOf, sync, type CaptureMessage, type State } from "./state";
 
 interface Info { store: string | null; status?: string; assisted?: boolean; automatic?: boolean; needed?: boolean; consent: boolean; monitored?: string | null; listing?: string | null; name?: string | null; state?: string | null; own?: boolean; waiting?: { listing: string; name: string }[] }
 interface Row { status: string; reason: string | null; result: { cents?: number | null; status?: string; name?: string | null }; running: boolean }
@@ -32,6 +32,16 @@ let tab: { id: number; url: string } | null = null, info: Info | null = null, ti
 function start(listing: string | null) { if (!tab) return; const m: CaptureMessage = { type: "capture", tab: tab.id, url: tab.url, listing, quick: !!info?.own && !!info.state && info.state !== "capture" }; void chrome.runtime.sendMessage(m).catch(() => {}); render({ step: "reading", url: tab.url }); }
 const captureButton = (text = "Capture Product", listing: string | null = null) => button(text, () => start(listing));
 
+/** Turning it on needs two yeses: the agreement on our website, then Chrome's own question about this one store. */
+async function byItself() {
+  if (!tab || !info?.own || !info.state || info.state === "capture") return;
+  const origins = [originOf(tab.url)], host = new URL(tab.url).hostname.replace(/^www\./, ""), box = el("div", { className: "more" }), [m, allowed] = await Promise.all([mine(), chrome.permissions.contains({ origins })]); main.append(box);
+  const draw = (on: boolean) => box.replaceChildren(...(!m.on_visit ? [button("Record prices without a click", go("/capture#visits"), "link")]
+    : on ? [p(`Prices at ${host} are recorded when you open your products.`, "small"), button(`Turn off at ${host}`, () => void chrome.permissions.remove({ origins }).then((ok) => draw(!ok)), "link")]
+    : [button(`Record without a click at ${host}`, () => void chrome.permissions.request({ origins }).then(draw), "link")])); draw(allowed);
+}
+const dueLine = async () => { const { due } = await mine(); if (due) main.append(button(`${due} ${due === 1 ? "price needs" : "prices need"} a capture`, go("/refresh"), "link")); };
+
 function ready() {
   const i = info!, host = new URL(tab!.url).hostname.replace(/^www\./, "");
   if (!i.consent) return show(el("h1", {}, "One thing first"), p("Read what a capture sends, and agree to it on our website. You do this once."), button("Read and agree", go("/capture")));
@@ -55,7 +65,7 @@ function render(s: State) {
   let asked = false;
   const poll = (n: number) => void api<Row>(`/${s.capture}`).then(({ ok, data }) => {
     if (!ok) return show(el("h1", {}, "Sent"), p("We'll record it shortly."), open);
-    if (data.status === "recorded") { done(); return show(el("div", { className: "tick" }, "✓"), el("h1", {}, data.result.status === "product_unavailable" ? "Recorded as unavailable" : `${money(data.result.cents, s.currency)} recorded`), p(data.result.name ?? s.name ?? ""), p("This store needs your help for each new price. We'll show the product as due for a refresh when the price gets old.", "small"), open); }
+    if (data.status === "recorded") { done(); void sync(); return show(el("div", { className: "tick" }, "✓"), el("h1", {}, data.result.status === "product_unavailable" ? "Recorded as unavailable" : `${money(data.result.cents, s.currency)} recorded`), p(data.result.name ?? s.name ?? ""), p("This store needs your help for each new price. We'll show the product as due for a refresh when the price gets old.", "small"), open); }
     if (data.status === "review" && data.result.cents) return ask(data.result.cents, data.reason === "unusual_change");
     if (data.status === "failed" || data.status === "review") return show(el("h1", {}, NO_PRICE[0]), p(NO_PRICE[1]), captureButton("Capture again"));
     if (data.status === "cancelled") { done(); return void begin(); }
@@ -85,4 +95,4 @@ async function begin() {
   }
   ready();
 }
-void begin();
+void begin().then(async () => { await sync(); if (info) await byItself(); if (!main.querySelector(".steps")) await dueLine(); });
