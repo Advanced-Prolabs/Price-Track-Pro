@@ -3,7 +3,7 @@
 ```
 customer ─ website (Vercel) ─ Supabase (accounts, data, rules, job queue)
                                    │
-     tracker (Render, or a person's own computer) ─ email and SMS providers
+     tracker (Render, or Docker on one computer) ─ email and SMS providers
                                    │ private network, bearer token
                               extractor (same place) ─ filtering proxy ─ stores
 ```
@@ -33,6 +33,8 @@ customer ─ website (Vercel) ─ Supabase (accounts, data, rules, job queue)
 **No fixed interval.** The next check is the longest of three times: what the customer's plan allows, what the store allows, and what our capacity allows. A store nobody has reviewed is checked once an hour at most; an administrator can change that for each store, with a reason. Above 80% of capacity every wait doubles, and above 100% it is four times as long. A store's crawl delay and `Retry-After` always win.
 
 **Each store can have its own browser settings.** `AdapterConfig.browser` holds the window size, language, time zone and whether the window is visible. Both kinds of window use the same extraction. There is no setting for another name, and an unknown one is refused.
+
+**One tracker works at a time.** A visible browser session lives in one price reader, so a second tracker waits, wherever it runs. The heartbeat row is a lease that runs out by itself when a computer sleeps or goes offline.
 
 **The cheapest permitted source that is right.** `planSources` orders the store's feed, page data, public product data and the browser. A cheap source is trusted for 24 hours after it agreed with the browser, and set aside for seven days after a disagreement. Success, time, confidence and cost are counted for each source and store. Feeds and data providers are set up in the admin area with a written reason why we may use them. Their keys are tracker settings named `SOURCE_<NAME>`, never database values.
 

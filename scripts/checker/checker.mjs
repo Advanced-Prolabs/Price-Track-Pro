@@ -9,41 +9,15 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
-const here = dirname(fileURLToPath(import.meta.url)), PROJECT = "xufmvbwxnzjqgwgolufk", SITE = "https://price-track-pro-web.vercel.app";
+const here = dirname(fileURLToPath(import.meta.url)), SITE = "https://price-track-pro-web.vercel.app";
 const folder = join(process.env.LOCALAPPDATA ?? join(homedir(), ".config"), "PriceTrackPro"), file = join(folder, "settings.json");
 const say = (s) => console.log(`${new Date().toLocaleTimeString("en-AU", { hour: "2-digit", minute: "2-digit" })}  ${s}`);
 
-/** Puts the password into the address that Supabase shows, and says in plain words what is wrong with it. */
-export function databaseAddress(raw, password) {
-  const m = /^postgres(?:ql)?:\/\/([^:@/]+)(?::(.*))?@([^@/:]+):(\d+)\/(\w+)/.exec(raw.trim().replace(/^["']|["']$/g, ""));
-  if (!m) return { problem: "That isn't a database address. It starts with postgresql://" };
-  const [, user, , host, port, name] = m;
-  if (!user.includes(PROJECT) && !host.includes(PROJECT)) return { problem: "That address belongs to another Supabase project. Use the project price-track-pro." };
-  if (!/\.pooler\.supabase\.com$/.test(host) || port !== "5432") return { problem: "Use the address under Session pooler. It contains pooler.supabase.com:5432" };
-  return { url: `postgresql://${user}:${encodeURIComponent(password)}@${host}:${port}/${name}` };
-}
-
-async function ask(question, hidden = false) {
-  const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true }), write = rl._writeToOutput.bind(rl); let typed = false;
-  if (hidden) rl._writeToOutput = (s) => { if (!typed) write(s); };
-  const answer = await new Promise((r) => { rl.question(question, r); typed = true; }); rl.close(); if (hidden) console.log(); return answer.trim();
-}
-
-/** Tries the address once. The reason for a failure is shown without the address. */
-async function works(url) {
-  const { check } = await import(new URL("./tracker/check.mjs", import.meta.url)); return check(url);
-}
-
 async function settings() {
+  const { databaseUrl } = await import(new URL("./tracker/check.mjs", import.meta.url)); let saved = null;
   if (process.argv.includes("--forget")) rmSync(file, { force: true });
-  if (existsSync(file)) try { const url = JSON.parse(readFileSync(file, "utf8")).database, bad = await works(url); if (!bad) return url; say(bad); if (/internet/.test(bad)) return null; } catch { /* asked again below */ }
-  console.log(`\nThis is needed once.\n\n1. Open https://supabase.com/dashboard/project/${PROJECT}?showConnect=true and copy the address under "Session pooler".\n2. Have the database password ready. If you don't know it, choose a new one at\n   https://supabase.com/dashboard/project/${PROJECT}/database/settings\n`);
-  for (;;) {
-    const raw = await ask("Paste the Session pooler address, then press Enter: "), password = await ask("Type or paste the database password (it stays hidden), then press Enter: ", true), a = databaseAddress(raw, password);
-    const bad = a.problem ?? (await works(a.url));
-    if (!bad) { mkdirSync(folder, { recursive: true }); writeFileSync(file, JSON.stringify({ database: a.url }), { mode: 0o600 }); say(`Connected. Saved on this computer only, in ${file}`); return a.url; }
-    console.log(`\n${bad}\n`);
-  }
+  if (existsSync(file)) try { saved = JSON.parse(readFileSync(file, "utf8")).database; } catch { /* asked again */ }
+  return databaseUrl(saved, (database) => { mkdirSync(folder, { recursive: true }); writeFileSync(file, JSON.stringify({ database }), { mode: 0o600 }); say(`Connected. Saved on this computer only, in ${file}`); });
 }
 
 const freePort = () => new Promise((r) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => r(port)); }); });
@@ -73,7 +47,8 @@ async function main() {
     const ok = r.httpStatus === 200 && a?.method === "browser"; say(ok ? "Self-test passed: the browser opened a page." : `Self-test failed: ${JSON.stringify(r).slice(0, 600)}`); return stop(ok ? 0 : 1);
   }
   part("tracker/main.mjs", { DATABASE_URL: database, EXTRACTOR_URL: url, EXTRACTOR_TOKEN: token, APP_URL: SITE, APP_VERSION: "own-computer", WORKER_SLOTS: "2", DB_POOL: "6", PORT: String(await freePort()) }, (o) => {
-    if (o.msg === "tracker ready") say(`Running. Paste a product link at ${SITE}\n       Keep this window open. Closing it stops the checks.\n`);
+    if (o.msg === "another tracker is running, waiting") say("Another price checker is already running, for example in Docker. This one waits, and takes over if that one stops.");
+    else if (o.msg === "working") say(`Running. Paste a product link at ${SITE}\n       Keep this window open. Closing it stops the checks.\n`);
     else if (o.msg === "job finished") say(`${KIND[o.kind] ?? "Finished a check"} (${Math.max(1, Math.round(o.ms / 1000))} s)`);
     else if (o.level === "error") say(`Problem: ${o.msg}. ${o.error ?? ""}`);
   });

@@ -55,3 +55,14 @@ Website: promote the previous deployment in Vercel. Services: roll back in Rende
 Until Render is set up, the same reader and tracker can run on a Windows computer with Microsoft Edge. Vercel's fair use rules exclude scrapers, and Supabase's acceptable use policy excludes scraping that goes against a store's terms or robots.txt or has no explicit authorisation, so neither hosts the reader. That Supabase rule also covers storing such data, so ask the stores for permission, or use their feeds, before opening to the public.
 
 Build it with `node scripts/checker/build.mjs <folder> <path to a Windows node.exe>`, using a node.exe whose SHA-256 matches nodejs.org. The reader runs as its own process, listens on 127.0.0.1 only and never receives the database password. The address is saved in the person's Windows user folder; `"Start price checker.cmd" --forget` asks for it again. `--self-test` opens one page without a database. Don't run it against a test database that holds made-up product pages: it would visit them.
+
+## Running everything in Docker on one computer
+`docker/compose.yaml` runs what `render.yaml` describes, from the same two Dockerfiles, on a computer with Docker Desktop. Use this, the zip file above or Render. A second tracker waits, because only one works at a time: its heartbeat row is a lease of 45 seconds. A tracker that was asleep or offline stops claiming jobs before its lease can run out.
+
+`node docker/build.mjs <folder>` makes the folder for Windows: start, stop and activity files, and the source that the images are built from. Nothing secret is in it. The start file builds the images, asks for the database address once, and starts both parts. They start again by themselves with Docker Desktop, unless they were stopped with the stop file.
+
+- **Secrets:** the database address is in the volume `ptp-checker_database`, which only the tracker and the setup step mount. The reader shares a random token with the tracker and nothing else. `docker inspect` and the images show neither.
+- **Browser sandbox:** `docker/seccomp.json` is Playwright's published profile for v1.63.0. Docker's default one blocks the sandbox. Don't switch the sandbox off to make it start.
+- **Home network:** no ports are published, and the reader's address checks refuse private addresses, `host.docker.internal` included. `docker/check.mjs` checks this inside the container, and runs in Checks.
+- **Email and SMS:** put the settings from `render.yaml`'s last comment in `alerts.env` beside the start file.
+- **Not covered by Checks:** Docker Desktop itself. GitHub's Windows machines can't run Linux containers, so only the start file runs there, with a stand-in for Docker.

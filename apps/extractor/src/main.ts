@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { chromium } from "playwright";
 import { createServer } from "./server";
 import { ExtractionService } from "./service";
@@ -8,7 +9,7 @@ try { await (await chromium.launch({ chromiumSandbox: sandbox, channel })).close
   console.error(JSON.stringify({ level: "error", msg: "the browser cannot start", sandbox, hint: "If the sandbox is refused, this host blocks user namespaces. Use a host that allows them. See docs/runbooks/deployment.md", error: (e as Error).message.slice(0, 300) }));
   process.exit(1);
 }
-const token = process.env.EXTRACTOR_TOKEN ?? "";
+const token = process.env.EXTRACTOR_TOKEN || (process.env.EXTRACTOR_TOKEN_FILE ? readFileSync(process.env.EXTRACTOR_TOKEN_FILE, "utf8").trim() : "");
 const service = new ExtractionService({
   contactUrl: process.env.BOT_INFO_URL ?? "https://example.com/bot", browserSlots: Number(process.env.BROWSER_SLOTS ?? 2),
   browser: { channel, maxMb: Number(process.env.BROWSER_MAX_MB ?? 1400) },
