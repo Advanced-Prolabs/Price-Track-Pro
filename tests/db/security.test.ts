@@ -39,7 +39,7 @@ describe("tenant isolation", () => {
   });
   it("names a switched-off store at once, and ends a link that nobody opened for an hour", async () => {
     const check = async (u: string) => (await alice.client.rpc("store_check", { p_url: u })).data; await db.query(`delete from worker_heartbeats`);
-    expect(await check("https://www.jbhifi.com.au/products/x")).toEqual({ open: false, store: "JB Hi-Fi", assisted: true }); expect(await check("https://www.thegoodguys.com.au/x")).toEqual({ open: true, store: "The Good Guys", assisted: true }); expect(await check("https://shop.unknown-store.com.au/x")).toEqual({ open: true, store: null });
+    expect(await check("https://www.jbhifi.com.au/products/x")).toEqual({ open: false, store: "JB Hi-Fi" }); expect(await check("https://www.thegoodguys.com.au/x")).toEqual({ open: true, store: "The Good Guys" }); expect(await check("https://shop.unknown-store.com.au/x")).toEqual({ open: true, store: null });
     const paste = async (u: U) => (await u.client.rpc("track_link", { p_url: "https://www.thegoodguys.com.au/waiting" })).data as string, state = async (id: string) => (await db.query(`select v.status, v.result ->> 'reason' as reason, j.status as job from url_previews v join monitoring_jobs j on j.preview_id = v.id where v.id = $1`, [id])).rows[0];
     const old = await paste(alice), fresh = await paste(alice), his = await paste(bob); await db.query(`update url_previews set created_at = now() - interval '61 minutes' where id = any ($1)`, [[old, his]]);
     await db.query(`insert into worker_heartbeats (worker_id, kind, started_at, last_seen_at) values ('t', 'tracker', now(), now())`); expect((await alice.client.rpc("close_waiting_links")).data).toBe(0); await db.query(`delete from worker_heartbeats`);

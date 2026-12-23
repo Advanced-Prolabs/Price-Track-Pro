@@ -49,9 +49,6 @@ export const terms: LegalDocument = {
       "Some stores do not allow automated checks. We follow their instructions to automated visitors and we do not try to get around a block. We may refuse a link, or stop checking a store, for that reason. A store can also change its website in a way that stops us reading it until we make a fix.",
       "Before you add a link, we show you whether we can read it. We show the time of the last confirmed price, so that you can see if checks have stopped.",
     ] },
-    { title: "Capturing a price yourself", body: [
-      ["Some stores do not allow automatic checks. You can use our browser extension to send us one product page that you have open. We never visit the store for you when you do.", "These products are not monitored automatically. The price is as old as your last capture, and we show its date. A new price or an alert needs a new capture.", "Capture only pages that you may open, for your own use, and follow the store’s own terms. Do not capture pages that show private information, and do not change a page before you capture it.", "Your agreement is with us. It does not give us or you the store’s permission for automatic access, and we do not treat it that way.", "We may stop capture for a store at any time, for example when the store asks us to."],
-    ] },
     { title: "Alerts", body: [
       "We send alerts in the app and by email. SMS is available on some plans, for Australian mobile numbers that you have verified. SMS alerts have a monthly limit shown on your plan, and they stop for the month when you reach it.",
       "Alerts depend on when a check happens and on email and phone networks. They can be late or fail to arrive. Do not rely on an alert alone for a purchase where timing or price is critical.",

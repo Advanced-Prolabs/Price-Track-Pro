@@ -20,14 +20,14 @@ Draft for legal review. This describes what the code does at commit `195f778`. U
 | Payment events | `payment_events` | Never. The account link is removed. | Billing branch keeps only the provider's reference |
 | Subscription agreement: wording, price, time | `billing_agreements` (billing branch) | Never. The name is removed. | Needs an end date. With invoices, it can still be matched to a person through Stripe, so treat it as personal information. |
 | Staff action log | `administrator_audit_logs` | Never. It cannot be changed. | Can include account number and old values. Do not write contact details to it. |
+| Pages that customers captured in their own browser, cleaned (`captures.page`) | `captures` | Daily job, 7 days (`capture_page_days`). Capture was removed on 23 December 2026, so no new ones arrive. | The clean-up was automatic and can have missed a personal detail in ordinary text |
+| Record of each past capture: person, store, time, result | `captures` | Daily job, 365 days (`capture_log_days`), or account deleted | None |
+| Prices captured in the past | `product_listings` with an `owner_id`, and their `price_observations` and `price_history_aggregates` | Account deleted, or a daily job once the product is removed and 90 days have passed since the last capture | Visible to that customer, and to staff with `operations.read` |
 | Security events | `security_events` | 24 months | None |
 | Use counters, which can include a mobile number | `private.rate_limits` | Daily job, 2 days | None |
-| Pages that customers captured, cleaned (`captures.page`) | `captures` | Daily job, 7 days (`capture_page_days`), up to 14 days if still waiting to be read, or at once when the agreement is taken back | The clean-up is automatic and can miss a personal detail in ordinary text |
-| Record of each capture: person, store, time, result | `captures` | 365 days (`capture_log_days`), or account deleted | None |
-| Captured prices | `product_listings` with an `owner_id`, and their `price_observations` | Account deleted, or a daily job once the product is removed and 90 days have passed since the last capture | Visible to that customer, and to staff with `operations.read` |
 | Failed-page diagnostics (mostly not personal) | `extraction_diagnostics` | Daily job, 30 days | None |
 
-Shared price records (`products`, `product_listings`, `price_observations`, `price_history_aggregates`) hold no customer number, except for captured prices, which belong to one customer. The shared ones stay after an account is deleted.
+Shared price records (`products`, `product_listings`, `price_observations`, `price_history_aggregates`) hold no customer number, except for prices captured in the past, which belong to one customer. The shared ones stay after an account is deleted. `capture_profiles` and the tables beside it still hold how a store's pages are built, with no personal information. Nothing uses or deletes them.
 
 ### End dates still to be set, for the owner and lawyer to confirm
 

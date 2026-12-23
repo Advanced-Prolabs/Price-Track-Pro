@@ -20,7 +20,9 @@ customer ─ website (Vercel) ─ Supabase (accounts, data, rules, job queue)
 
 **Exact variants stay apart.** Listings share a product only through a barcode or an exact brand and model. Sizes and colours are separate products in one family. Unsure matches go to review.
 
-**Stores can say no.** The extractor names itself honestly, follows robots.txt, and does not solve CAPTCHAs, rotate proxies or sign in. A refusal is recorded and pauses every check of that store for its own `cooldown_hours` (24 by default), doubled each time it refuses again. An administrator can switch to reviewed stores only.
+**Stores can say no.** The extractor names itself honestly, follows robots.txt, and does not solve CAPTCHAs, rotate proxies or sign in. A refusal is recorded and pauses every check of that store for its own `cooldown_hours` (24 by default), doubled each time it refuses again. An administrator can switch to reviewed stores only. A product there says that it can't be tracked.
+
+**Customer capture was removed.** For one day, customers could send a page from their own browser at a store that refuses us. The extension, pages, functions and admin section are gone. Prices recorded that way stay as listings with an `owner_id`: private to that customer, never checked, left out of everything shared, and shown as a product that can't be tracked. `browser_maintenance` still deletes page copies and capture records on their dates.
 
 **Store rules are learned, tested, then approved by a person.** After the first confirmed price at a store, one more visit suggests a configuration: price element, structured data paths, how long to wait. The tracker tests it on other products, and against known prices where there are any. A suggestion that ever contradicts a known price fails. A passing one waits for an administrator, who can also go back to an earlier version. Prices sent by customers are never used. Rules that aren't approved yet are used only in tests, and never write history.
 
@@ -50,12 +52,6 @@ customer ─ website (Vercel) ─ Supabase (accounts, data, rules, job queue)
 
 **Rules in use are tested again.** After each new release, after a change of `RULES_VERSION`, and every week, the approved version of each store is replayed on its saved pages. No store is visited. A wrong reading raises a task, and the rules stay in use until a person decides.
 
-**A store that refuses can still be followed by the customer.** An MV3 extension (`apps/extension`) reads the one page that a customer has open, after they press Capture Product. It has `activeTab`, `scripting`, `storage` and our own site, and no standing right to any store. The page loads once more so that its own GET answers can be heard. `cleanCapture` in the engine removes personal parts in the browser, again on the website and again in the tracker. `/api/capture` accepts only our extension's origin with a signed-in session and an agreement on record.
-
-**A captured price belongs to one customer.** It is an ordinary listing with an `owner_id` and a key that starts with `~`, so history, rules and alerts work unchanged. It is never scheduled, never shown to others and left out of every shared list, statistic and comparison. A page without structured price data asks the customer "Is this the price?", and an amount that isn't on the page can't be typed in. `monitoring_state` says captured, due for a refresh or capture needed, and never that we monitor it.
-
-**What captures teach is shared, and holds no values.** `capture_profiles` holds reading rules, used only after they agreed on three products. `capture_endpoints` holds where a store's own requests keep the price, as host, path pattern, parameter names and the shape of the answer. `private.eligibility` gives each one of five classes. Only `APPROVED_REUSABLE` can become a data source for the tracker. It needs an administrator, a written permission and a daily limit, and a request with a sign-in or session can never have it. A 401, 403 or 429 switches it off.
-
 **Alerts fire once.** A rule fires on a confirmed price, then waits until the price moves away and back. Each message has a unique key. An SMS whose outcome is unknown is not repeated.
 
 ## Security
@@ -72,9 +68,6 @@ customer ─ website (Vercel) ─ Supabase (accounts, data, rules, job queue)
 - Redirects are checked before the browser follows them, so a store page can't lead it to another site or an internal address.
 
 ## Limits today
-
-- A capture may miss an answer that a page asks for in the first few milliseconds, before the extension's recorder is in place. The page's own text and data are always read.
-- The browser doesn't tell the extension whether an answer depended on a cookie. Only sign-in headers and session parameters are noticed, so a person has to check a request in a private window before it is approved.
 
 - One database claims jobs, so throughput is bounded by `max_concurrent_jobs` and store delays. It has not been load tested.
 - OCR and AI help are not built. The place for AI is to suggest a configuration, which would go through the same tests and approval.

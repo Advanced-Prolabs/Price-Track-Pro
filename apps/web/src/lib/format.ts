@@ -49,23 +49,16 @@ export const reason = (r: string | null | undefined) => REASONS[r ?? ""] ?? "We 
 
 /** Reasons that mean the store itself said no. */
 export const UNAVAILABLE = ["robots_disallowed", "policy_restricted", "access_denied", "challenge", "login_required", "rate_limited", "blocked_recently"];
-/** A page whose price the customer captures in their own browser. Nothing checks it in between, so it is never called monitored. */
-export const ASSISTED = ["capture", "assisted", "refresh", "recapture"];
-export const DUE = ["capture", "refresh", "recapture"];
-type State = "capture" | "assisted" | "refresh" | "recapture" | "active" | "pending" | "unavailable" | "trouble" | "gone" | "delayed";
+type State = "active" | "pending" | "unavailable" | "trouble" | "gone" | "delayed";
 /** Whether this page is really being monitored, in words. Monitoring is never claimed before a price is confirmed, or while checks fail. */
 export function stateOf(l: Pick<Listing, "last_status" | "last_reason" | "last_confirmed_at" | "last_checked_at" | "current_cents" | "monitoring_state">): { state: State; tone: "ok" | "warn" | "wait"; text: string; detail: string | null } {
   const s = (l.monitoring_state ?? (l.last_status === "blocked" ? "unavailable" : !l.last_confirmed_at ? "pending" : l.last_status === "product_unavailable" ? "gone" : l.last_status === "confirmed" ? "active" : "trouble")) as State, from = l.current_cents !== null ? ` The price shown was confirmed ${ago(l.last_confirmed_at)}.` : "";
-  switch (s) {
-    case "active": return { state: s, tone: "ok", text: "Monitoring", detail: null };
-    case "pending": return { state: s, tone: "wait", text: "Verification pending", detail: !l.last_checked_at ? "Waiting for the first look at this page." : l.last_status === "probable" || l.last_status === "unverified" && !l.last_reason ? "We saw a price but can't confirm it yet. We'll keep checking." : `${reason(l.last_reason)} We'll keep trying.` };
-    case "capture": return { state: s, tone: "warn", text: "Capture needed", detail: "Open the product in your browser and click Capture Product to record its first price." };
-    case "assisted": return { state: s, tone: "ok", text: "Captured by you", detail: `You captured this price ${ago(l.last_confirmed_at)}. This store isn't checked automatically.` };
-    case "refresh": return { state: s, tone: "warn", text: "Refresh needed", detail: `This price is from ${dateTime(l.last_confirmed_at)} and may have changed. This store isn't checked automatically.` };
-    case "recapture": return { state: s, tone: "warn", text: "Capture it again", detail: `Your last capture showed an unusual price, so it wasn't recorded.${from}` };
-    case "unavailable": return { state: s, tone: "warn", text: "Automatic monitoring unavailable", detail: (UNAVAILABLE.includes(l.last_reason ?? "") ? reason(l.last_reason) : REASONS.policy_restricted!) + from };
-    case "gone": return { state: s, tone: "warn", text: "Not available at this store", detail: `The store no longer offers this page.${from}` };
-    case "delayed": return { state: s, tone: "warn", text: "Checks are running late", detail: from.trim() || null };
+  switch (["capture", "assisted", "refresh", "recapture"].includes(s) ? "unavailable" : s) { // Words of a database that still has customer capture.
+    case "active": return { state: "active", tone: "ok", text: "Monitoring", detail: null };
+    case "pending": return { state: "pending", tone: "wait", text: "Verification pending", detail: !l.last_checked_at ? "Waiting for the first look at this page." : l.last_status === "probable" || l.last_status === "unverified" && !l.last_reason ? "We saw a price but can't confirm it yet. We'll keep checking." : `${reason(l.last_reason)} We'll keep trying.` };
+    case "unavailable": return { state: "unavailable", tone: "warn", text: "Can't be tracked", detail: (UNAVAILABLE.includes(l.last_reason ?? "") ? reason(l.last_reason) : REASONS.policy_restricted!) + from };
+    case "gone": return { state: "gone", tone: "warn", text: "Not available at this store", detail: `The store no longer offers this page.${from}` };
+    case "delayed": return { state: "delayed", tone: "warn", text: "Checks are running late", detail: from.trim() || null };
     default: return { state: "trouble", tone: "warn", text: "Last check failed", detail: (l.last_status === "price_changed_unexpectedly" ? "The store shows an unusual new price, so we're checking it again." : l.last_reason ? reason(l.last_reason) : "The latest price couldn't be confirmed.") + from };
   }
 }
@@ -93,7 +86,6 @@ const ERRORS: Record<string, string> = {
   limit_rules: "A product can have up to 20 alerts.", plan_advanced_rules: "This alert type is part of the Pro and Premium plans.", plan_sms: "SMS alerts are part of the Pro and Premium plans.", rate_limited: "Too many tries. Wait a while and try again.",
   bad_url: "Enter the full address of a public product page, starting with https://", trial_already_used: "A free trial has already been used with this email address.", email_not_verified: "Confirm your email address first.",
   terms_not_accepted: "Accept the current terms and privacy policy first.", trials_closed: "Free trials are not open right now.", phone_not_verified: "Verify your mobile number first.", bad_phone: "Enter an Australian mobile number, such as 0412 345 678.",
-  capture_off: "Capturing prices in your browser isn't available for this store right now.", automatic_available: "We can check this store by ourselves, so no capture is needed. Try the link again.", store_closed: "This store can't be checked automatically yet.",
   cancel_subscription_first: "Cancel your paid plan first, then delete your account.", administrator_account: "Remove this account's administrator role before deleting it.", preview_not_ready: "This check has not finished yet.",
 };
 export const friendly = (m: string | undefined | null) => ERRORS[m ?? ""] ?? "That didn't work. Try again, or contact support if it keeps happening.";
