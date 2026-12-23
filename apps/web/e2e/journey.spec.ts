@@ -86,7 +86,7 @@ test("a store we may not visit still gets a price from search, marked as not ver
 
 test("the same model is found at a store that allows checks, by itself, and shown as that store's price", async ({ page }) => {
   test.setTimeout(240_000); const shot = shoot(page), buyer = await makeUser({ trial: true }), closed = "https://fixture-closed.com.au/makita-dhp486z-18v-brushless-hammer-drill"; await setPrice("fixture-hardware.com.au", 26900);
-  await db.query(`delete from store_catalogues`); await db.query(`insert into store_catalogues (retailer_id, next_at) select id, now() + interval '7 days' from retailers where name not like 'fixture-%'`); await db.query(`delete from same_model_pages`); await db.query(`update product_listings set elsewhere = null`);
+  await db.query(`delete from store_catalogues`); await db.query(`insert into store_catalogues (retailer_id, next_at) select id, now() + interval '7 days' from retailers where name not like 'fixture-%'`); await db.query(`delete from same_model_pages`); await db.query(`update product_listings set elsewhere = case when url like 'https://fixture-%' then null else '{"at": "2999-01-01"}'::jsonb end`);
   // Lists are read only at stores where a price was confirmed before.
   await db.query(`insert into product_listings (retailer_id, url, last_confirmed_at) select retailer_id, 'https://fixture-hardware.com.au/known', now() from retailer_domains where domain = 'fixture-hardware.com.au' on conflict do nothing`);
   await signIn(page, buyer.email); await expect(page).toHaveURL(/dashboard/); await page.getByLabel("Product link").fill(closed); await page.getByRole("button", { name: "Track price" }).click();

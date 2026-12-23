@@ -8,8 +8,9 @@ import type { Downloader } from "../src/sources";
 type U = Awaited<ReturnType<typeof makeUser>>;
 let u: U, n = 0; const opened: string[] = [], read: string[] = [];
 beforeAll(async () => { u = await makeUser({ plan: "pro" }); });
-beforeEach(async () => { opened.length = 0; read.length = 0; for (const t of ["monitoring_jobs", "store_pages", "store_catalogues", "same_model_pages"]) await db.query(`delete from ${t}`); await db.query(`update product_listings set elsewhere = null`);
-  // Stores left by other tests have nothing to read.
+beforeEach(async () => { opened.length = 0; read.length = 0; for (const t of ["monitoring_jobs", "store_pages", "store_catalogues", "same_model_pages"]) await db.query(`delete from ${t}`); 
+  // Pages and stores left by other tests must not fill the rounds of 20.
+  await db.query(`update product_listings set elsewhere = '{"at": "2999-01-01"}'`);
   await db.query(`insert into store_catalogues (retailer_id, next_at) select id, now() + interval '7 days' from retailers`); await db.query(`update monitored_products set status = 'paused' where user_id = $1`, [u.id]); });
 afterAll(() => db.end());
 const one = async (sql: string, ...v: unknown[]) => (await db.query(sql, v)).rows[0];
