@@ -2,8 +2,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Bell, ChartNoAxesCombined, CircleHelp, CreditCard, LayoutDashboard, Menu, Package, PlusCircle, Scale, Settings, ShieldCheck, SlidersHorizontal, X } from "lucide-react";
-const ITEMS = [["/dashboard", "Dashboard", LayoutDashboard], ["/products", "My products", Package], ["/products/add", "Add product", PlusCircle], ["/compare", "Price comparisons", Scale], ["/history", "Historical prices", ChartNoAxesCombined], ["/alerts", "Alerts", SlidersHorizontal], ["/notifications", "Notifications", Bell], ["/subscription", "Subscription", CreditCard], ["/settings", "Account settings", Settings], ["/support", "Help and support", CircleHelp]] as const;
+import { Bell, ChartNoAxesCombined, CircleHelp, CreditCard, LayoutDashboard, RefreshCw, Menu, Package, PlusCircle, Scale, Settings, ShieldCheck, SlidersHorizontal, X } from "lucide-react";
+const ITEMS = [["/dashboard", "Dashboard", LayoutDashboard], ["/products", "My products", Package], ["/products/add", "Add product", PlusCircle], ["/refresh", "Refresh prices", RefreshCw], ["/compare", "Price comparisons", Scale], ["/history", "Historical prices", ChartNoAxesCombined], ["/alerts", "Alerts", SlidersHorizontal], ["/notifications", "Notifications", Bell], ["/subscription", "Subscription", CreditCard], ["/settings", "Account settings", Settings], ["/support", "Help and support", CircleHelp]] as const;
 export function Nav({ unread, admin, children }: { unread: number; admin: boolean; children: React.ReactNode }) {
   const path = usePathname(), [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [path]);

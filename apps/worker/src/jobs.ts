@@ -93,7 +93,7 @@ async function finish(tx: pg.PoolClient, job: Job, x: Extraction, retailerId: st
 /** Pages that can't be followed as they are: the link is wrong, or the customer has to choose an option first. */
 const NOT_FOLLOWED = ["unsafe_url", "unsupported_content", "not_found", "not_a_product_page", "variant_required", "variant_not_found"];
 /** A name for a page we couldn't read, from its own address. */
-const nameFrom = (url: string) => { const u = new URL(url), last = decodeURIComponent(u.pathname.split("/").filter(Boolean).pop() ?? "").replace(/\.(html?|aspx?|php)$/i, "").replace(/[-_+]+/g, " ").trim(); return (/[a-z]{3}/i.test(last) ? last.charAt(0).toUpperCase() + last.slice(1) : u.hostname.replace(/^www\./, "")).slice(0, 200); };
+export const nameFrom = (url: string) => { const u = new URL(url), last = decodeURIComponent(u.pathname.split("/").filter(Boolean).pop() ?? "").replace(/\.(html?|aspx?|php)$/i, "").replace(/[-_+]+/g, " ").trim(); return (/[a-z]{3}/i.test(last) ? last.charAt(0).toUpperCase() + last.slice(1) : u.hostname.replace(/^www\./, "")).slice(0, 200); };
 
 /** The store's record, made the first time somebody tracks a page there. */
 async function storeFor(tx: pg.PoolClient, domain: string, url: string, version: string | null): Promise<Policy> {

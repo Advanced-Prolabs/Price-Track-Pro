@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "node ../extension/build.mjs ../extension/dist public/price-track-pro-extension.zip && next build",
     "start": "next start",
     "typecheck": "next typegen && tsc -p .",
     "test:e2e": "playwright test --trace off"

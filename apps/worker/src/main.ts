@@ -7,6 +7,7 @@ import { runJob, type Extraction, type Extractor, type Job } from "./jobs";
 import type { Downloader } from "./sources";
 import type { Diagnoser } from "./diagnose";
 import type { Replayer } from "./intelligence";
+import { runCapture } from "./capture";
 import { relayOperator, type OperatorBrowser } from "./operator";
 import { dispatch, providersFromEnv } from "./notify";
 import { databaseSsl } from "./ssl";
@@ -25,7 +26,7 @@ db.on("error", (e) => log("error", "database connection lost", { error: e.messag
 const extractorUrl = need("EXTRACTOR_URL"), token = need("EXTRACTOR_TOKEN"), appUrl = need("APP_URL").replace(/\/$/, "");
 const slots = Number(process.env.WORKER_SLOTS ?? 4), id = `${process.env.HOSTNAME ?? "worker"}-${randomUUID().slice(0, 8)}`, turn = new Turn(db, id);
 const providers = providersFromEnv(process.env);
-let stopping = false, waiting: boolean | null = null, running = 0, done = 0, lastOk = Date.now();
+let stopping = false, captures = false, waiting: boolean | null = null, running = 0, done = 0, lastOk = Date.now();
 
 /** Asks the price reader. An expected refusal arrives as a short code, such as session_over. */
 async function reader<T>(path: string, body: object | null, timeout = 110_000): Promise<T> {
@@ -68,8 +69,9 @@ async function every(ms: number, name: string, fn: (c: pg.PoolClient) => Promise
   }
 }
 const beat = async () => {
+  captures ||= (await db.query(`select to_regprocedure('private.claim_capture(integer)') is not null as ok`)).rows[0].ok as boolean;
   if (version) await db.query(`insert into app_releases (source, version) values ('tracker', $1) on conflict (source, version) do update set last_seen_at = now()`, [version]).catch(() => {});
-  const was = waiting, ok = await turn.renew(version, { features: ["diagnose"], slots, running, done, email: providers.email?.name ?? null, sms: providers.sms?.name ?? null, rss_mb: Math.round(process.memoryUsage().rss / 1e6) });
+  const was = waiting, ok = await turn.renew(version, { features: ["diagnose"], captures, slots, running, done, email: providers.email?.name ?? null, sms: providers.sms?.name ?? null, rss_mb: Math.round(process.memoryUsage().rss / 1e6) });
   lastOk = Date.now(); waiting = !ok;
   if (waiting !== was) log("info", waiting ? "another tracker is running, waiting" : "working", { id });
 };
@@ -90,6 +92,17 @@ void every(60_000, "diagnoses", async (c) => {
   // Present once its migration is installed. A new release of this program may arrive first.
   if ((await c.query(`select to_regprocedure('private.diagnosis_upkeep(text)') is not null as ok`)).rows[0].ok) { const n = (await c.query(`select private.diagnosis_upkeep($1) as n`, [`${version ?? "local"} ${RULES_VERSION}`])).rows[0].n; if (n) log("info", "saved pages queued for a replay", { n }); }
 });
+/** Pages that customers sent from their own browser. Present once the capture migration is installed. */
+void (async () => {
+  while (!stopping) {
+    if (!turn.mine) { await pause(1000); continue; }
+    try {
+      if (!captures) { await pause(5000); continue; }
+      running++; try { if (await runCapture(db)) { done++; continue; } } finally { running--; }
+    } catch (e) { log("error", "capture failed", { error: (e as Error).message }); }
+    await pause(1500);
+  }
+})();
 void every(3_000, "notify", () => dispatch(db, { ...providers, appUrl }), false);
 void every(3_600_000, "maintenance", async (c) => { await c.query(`select private.daily_maintenance()`); await c.query(`select private.apply_retention()`);
   // Present once the billing migration is installed.
