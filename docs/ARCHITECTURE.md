@@ -44,6 +44,12 @@ customer ─ website (Vercel) ─ Supabase (accounts, data, rules, job queue)
 
 **Stores that change are noticed.** Page structure is stored as a fingerprint. Repeated failures at a store that used to work raise a task, start a new study of its pages and leave the old rules in place until a new version is approved.
 
+**A page can be looked at from the inside.** A diagnosis (`/v1/diagnose`, job kind `diagnose`) is one ordinary visit with a recorder beside it: console, requests, timing, browser settings, and where the product sits in the page's own GET answers. `visit.ts` in the engine cleans everything first, so no cookie, header, parameter value or answer is stored. A refusal ends it and leaves only the refusal. Nothing is requested a second time. What it finds can become a proposed store version, which is tested and approved like any other. In a data path, `*` is the entry of a list that is this page's product.
+
+**Differences are explained, not disguised.** A person can put their own browser's settings and a HAR file beside our visit. The file is read in their browser and only a cleaned list is sent. Language, time zone and window size can be set for each store. Our name and the sign that we are automated are shown as differences that never change.
+
+**Rules in use are tested again.** After each new release, after a change of `RULES_VERSION`, and every week, the approved version of each store is replayed on its saved pages. No store is visited. A wrong reading raises a task, and the rules stay in use until a person decides.
+
 **Alerts fire once.** A rule fires on a confirmed price, then waits until the price moves away and back. Each message has a unique key. An SMS whose outcome is unknown is not repeated.
 
 ## Security
@@ -56,7 +62,7 @@ customer ─ website (Vercel) ─ Supabase (accounts, data, rules, job queue)
 - The `owner` plan has no limits and belongs to anyone with the super administrator role, and to accounts an administrator exempts from needing a plan. It can't be sold, granted or edited. Store rules and spacing between requests still apply.
 - `app_logs` strips email addresses, long numbers, query strings and keys before saving, keeps at most 100 rows a minute, and clears after 90 days.
 
-- Every browser visit is thrown away. A store's own first-party cookies are kept in the extractor's memory for up to a day and are never written to disk or the database. No passwords or signed-in sessions are kept, for stores or for customers. Pictures of failed readings are deleted after 14 days, and those of a visible session an hour after it ends. Up to 10 page copies per store that a person has confirmed are kept, to test new rules against.
+- Every browser visit is thrown away. A store's own first-party cookies are kept in the extractor's memory for up to a day and are never written to disk or the database. No passwords or signed-in sessions are kept, for stores or for customers. Pictures of failed readings are deleted after 14 days, diagnoses with their pictures after 30, and those of a visible session an hour after it ends. Up to 10 page copies per store that a person has confirmed are kept, to test new rules against.
 - Redirects are checked before the browser follows them, so a store page can't lead it to another site or an internal address.
 
 ## Limits today

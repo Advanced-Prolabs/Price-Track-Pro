@@ -46,11 +46,12 @@ const base = (a: Partial<RetailerAdapter> & Pick<RetailerAdapter, "id" | "name" 
 export const genericAdapter: RetailerAdapter = base({ id: "generic", name: "Generic", domains: [], ...shopifyVariant, knownIssues: [] });
 
 export const ADAPTERS: RetailerAdapter[] = [
-  base({ id: "jbhifi", name: "JB Hi-Fi", domains: ["jbhifi.com.au"], isProductUrl: (u) => /^\/products\/[^/]+/.test(u.pathname), ...shopifyVariant }),
-  base({ id: "thegoodguys", name: "The Good Guys", domains: ["thegoodguys.com.au"] }),
-  base({ id: "harveynorman", name: "Harvey Norman", domains: ["harveynorman.com.au"] }),
-  base({ id: "binglee", name: "Bing Lee", domains: ["binglee.com.au"], isProductUrl: (u) => /^\/products\/[^/]+/.test(u.pathname), ...shopifyVariant }),
-  base({ id: "appliancesonline", name: "Appliances Online", domains: ["appliancesonline.com.au"], isProductUrl: (u) => /^\/product\/[^/]+/.test(u.pathname) }),
+  base({ id: "jbhifi", name: "JB Hi-Fi", domains: ["jbhifi.com.au"], knownIssues: ["Its published rules ask for signed requests, which we do not send, so it is never opened"], isProductUrl: (u) => /^\/products\/[^/]+/.test(u.pathname), ...shopifyVariant }),
+  base({ id: "thegoodguys", name: "The Good Guys", domains: ["thegoodguys.com.au"], version: "1.1.0", knownIssues: ["One page was read live on 23 December 2026. Some of our connections were refused the day before"] }),
+  base({ id: "harveynorman", name: "Harvey Norman", domains: ["harveynorman.com.au"], knownIssues: ["Asked for a human check on 22 December 2026"] }),
+  base({ id: "binglee", name: "Bing Lee", domains: ["binglee.com.au"], knownIssues: ["Refused our first request on 22 December 2026"], isProductUrl: (u) => /^\/products\/[^/]+/.test(u.pathname), ...shopifyVariant }),
+  base({ id: "appliancesonline", name: "Appliances Online", domains: ["appliancesonline.com.au"], version: "1.1.0", isProductUrl: (u) => /^\/product\/[^/]+/.test(u.pathname), knownIssues: ["Its data can say sold out while the page still sells the product", "Its product data answer at /api/v2/product/slug/* held the right price on four pages on 23 December 2026"] }),
+  base({ id: "myer", name: "Myer", domains: ["myer.com.au"], isProductUrl: (u) => /^\/p\/[^/]+/.test(u.pathname), knownIssues: ["One page was read live on 23 December 2026"] }),
 ];
 
 export function adapterFor(url: string | URL, adapters = ADAPTERS): RetailerAdapter {
