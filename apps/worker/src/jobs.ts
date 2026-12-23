@@ -3,6 +3,7 @@ import { getDomain } from "tldts";
 import { adapterFor, backoffSeconds, canonicalUrl, categorise, isRetryable, RECOVERY, recoveryWait, type Check, type ExtractionResult, type ObservationStatus, type PublicData, type VisitMethod } from "@ptp/engine";
 import { knowledgeOf, learn, refused, runAdapterTest, runDiscovery, runHumanPrice, type Insight, type Replayer, type SavedConfig } from "./intelligence";
 import { runResearch, type SearchProvider } from "./research";
+import { looksElsewhere, runCatalogue, runSameModel } from "./elsewhere";
 import { runDiagnosis, type Diagnoser } from "./diagnose";
 import { recordReading } from "./record";
 import { acquire, countSources, recordFailure, runFeed, type Downloader } from "./sources";
@@ -10,7 +11,7 @@ import { acquire, countSources, recordFailure, runFeed, type Downloader } from "
 export interface Extraction { result: ExtractionResult; httpStatus: number | null; retryAfterSeconds: number | null; insight?: Insight; /** What the store itself answered, when another source then gave the price. */ visit?: Extraction }
 export interface ExtractionRequest { url: string; variantKey: string | null; allowBrowser: boolean; saved?: SavedConfig | null; order?: VisitMethod[]; compare?: boolean; currentCents?: number | null; publicData?: PublicData | null; patient?: boolean; mode?: "check" | "discover" | "test"; knownCents?: number | null }
 export type Extractor = (req: ExtractionRequest) => Promise<Extraction>;
-export interface Job { id: string; kind: "preview" | "monitor" | "recheck" | "discover" | "adapter_test" | "human" | "feed" | "diagnose" | "research"; subject_id: string | null; payload: Record<string, unknown>; listing_id: string | null; preview_id: string | null; retailer_id: string | null; attempts: number; max_attempts: number }
+export interface Job { id: string; kind: "preview" | "monitor" | "recheck" | "discover" | "adapter_test" | "human" | "feed" | "diagnose" | "research" | "catalogue" | "same_model"; subject_id: string | null; payload: Record<string, unknown>; listing_id: string | null; preview_id: string | null; retailer_id: string | null; attempts: number; max_attempts: number }
 
 export async function inTx<T>(db: pg.Pool, fn: (tx: pg.PoolClient) => Promise<T>): Promise<T> {
   const tx = await db.connect();
@@ -20,7 +21,7 @@ export async function inTx<T>(db: pg.Pool, fn: (tx: pg.PoolClient) => Promise<T>
 export interface Policy { may_check: boolean; allow_browser: boolean; blocked_until: Date | null; enabled: boolean; retailer_id: string; name: string }
 export const policyFor = async (db: pg.Pool | pg.PoolClient, where: string, v: string): Promise<Policy | undefined> =>
   (await db.query(`select ap.*, private.may_check(ap.access) as may_check, r.name, coalesce(ra.enabled, true) as enabled from retailers r join retailer_access_policies ap on ap.retailer_id = r.id left join retailer_adapters ra on ra.retailer_id = r.id where ${where}`, [v])).rows[0];
-const byDomain = (db: pg.Pool | pg.PoolClient, domain: string) => policyFor(db, "r.id = (select retailer_id from retailer_domains where domain = $1)", domain);
+export const byDomain = (db: pg.Pool | pg.PoolClient, domain: string) => policyFor(db, "r.id = (select retailer_id from retailer_domains where domain = $1)", domain);
 
 /** Runs one claimed job to a final state. Safe to call twice for the same job. */
 export async function runJob(db: pg.Pool, job: Job, extract: Extractor, now = () => new Date(), replay?: Replayer, download?: Downloader, diagnose?: Diagnoser, search?: SearchProvider | null): Promise<void> {
@@ -29,6 +30,8 @@ export async function runJob(db: pg.Pool, job: Job, extract: Extractor, now = ()
       case "preview": await runPreview(db, job, extract, now, download); break;
       case "feed": await runFeed(db, job, download); break;
       case "research": await runResearch(db, job, search, now); break;
+      case "catalogue": await runCatalogue(db, job, download); break;
+      case "same_model": await runSameModel(db, job, extract, now, download); break;
       case "diagnose": await runDiagnosis(db, job, diagnose); break;
       case "discover": await runDiscovery(db, job, extract, replay); break;
       case "adapter_test": await runAdapterTest(db, job, extract, replay); break;
@@ -73,7 +76,7 @@ async function runCheck(db: pg.Pool, job: Job, extract: Extractor, now: () => Da
   });
 }
 
-async function finish(tx: pg.PoolClient, job: Job, x: Extraction, retailerId: string, status: ObservationStatus, checks: Check[] = [], listingId = job.listing_id) {
+export async function finish(tx: pg.PoolClient, job: Job, x: Extraction, retailerId: string, status: ObservationStatus, checks: Check[] = [], listingId = job.listing_id) {
   const r = x.result, bad = ["extraction_failed", "blocked"].includes(status), method = r.method ?? "static";
   await tx.query(`update monitoring_jobs set status = $2, finished_at = now(), locked_until = null, result_status = $3, duration_ms = $4, last_error = $5, listing_id = coalesce(listing_id, $6), retailer_id = $7 where id = $1`,
     [job.id, status === "extraction_failed" && isRetryable(r.reason) ? "dead" : bad ? "failed" : "succeeded", status, r.durationMs, r.reason, job.listing_id, retailerId]);
@@ -108,9 +111,11 @@ async function storeFor(tx: pg.PoolClient, domain: string, url: string, version:
   await tx.query(`select private.raise_task('new_store', $1, $2, null, null, $3, $4, null, '{}')`, [`store:${id}`, id, domain, url]);
   return (await byDomain(tx, domain))!;
 }
-const listingFor = async (tx: pg.PoolClient, retailerId: string, c: { url: string; variantKey: string }, label: string | null, title: string | null): Promise<string> =>
+export const listingFor = async (tx: pg.PoolClient, retailerId: string, c: { url: string; variantKey: string }, label: string | null, title: string | null): Promise<string> =>
   (await tx.query(`insert into product_listings (retailer_id, url, variant_key, variant_label, title) values ($1,$2,$3,$4,$5) on conflict (url, variant_key) do update set variant_label = coalesce(excluded.variant_label, product_listings.variant_label) returning id`, [retailerId, c.url, c.variantKey, label, title?.slice(0, 300) ?? null])).rows[0].id;
 
+/** Reasons that mean the store itself said no, or that we may not visit it. */
+const REFUSALS = ["policy_restricted", "access_denied", "challenge", "login_required", "rate_limited", "blocked_recently"];
 /** Whether prices are looked for through a search service. False until its migration is installed. */
 const searches = async (db: pg.Pool) => (await db.query(`select to_regprocedure('public.research_on()') is not null as ok`)).rows[0].ok && (await db.query(`select public.research_on() as ok`)).rows[0].ok as boolean;
 
@@ -123,6 +128,7 @@ async function runPreview(db: pg.Pool, job: Job, extract: Extractor, now: () => 
     catch (e) { const m = (e as Error).message; if (!["limit_products", "limit_listings", "no_active_plan"].includes(m)) throw e; status = "failed"; result = { ...result, reason: m }; }
     // The page can't be read, so a search for its price follows by itself.
     if (status === "failed" && tracked && await searches(db)) result = { ...result, searching: true };
+    if (status === "failed" && tracked && listingId && [...REFUSALS, "robots_disallowed"].includes(result.reason ?? "")) { const model = await looksElsewhere(db, listingId); if (model !== undefined) result = { ...result, elsewhere: model }; }
     await db.query(`update url_previews set status = $2, result = $3, listing_id = $4, finished_at = now() where id = $1`, [v.id, tracked ? "accepted" : status, JSON.stringify({ ...result, tracked }), listingId]);
     await db.query(`update monitoring_jobs set status = $2, finished_at = now(), locked_until = null, listing_id = coalesce(listing_id, $3) where id = $1 and status = 'running'`, [job.id, status === "ready" ? "succeeded" : "failed", listingId]);
   };

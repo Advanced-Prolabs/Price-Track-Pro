@@ -31,7 +31,8 @@ Follows the owner's Master Implementation Directive of 22 December 2026 (project
 | Staging and production | Production database installed | The website, tracker and reader need hosting accounts. No staging yet |
 | Error log for the website and trackers | Tested | In the admin area. The website needs `SUPABASE_SECRET_KEY` to save errors. No alert when errors rise |
 | Load tests, accessibility audit | Not started | |
-| Price search when a store can't be read | Tested with a stand-in | Needs a Google Cloud project and key. Not yet tried against Google itself |
+| Same model at other stores when one refuses | Tested | Appliances Online's real page list holds the example product. No account needed |
+| Price search when a store can't be read | Tested with a stand-in | Off. Needs a Google Cloud project and key, and Google asked for a $40 hold. Not yet tried against Google itself |
 | OCR, AI help | Not started | |
 
 ## Real store pages, 22 December 2026

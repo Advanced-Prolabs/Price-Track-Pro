@@ -68,10 +68,13 @@ function slugOf(url: string) { try { return decodeURIComponent(new URL(url).path
 export interface ProductMatch { ok: boolean; samePage: boolean; exactModel: boolean; confidence: number; reasons: string[] }
 const USED = /\b(refurb(ished)?|renewed|reconditioned|second[- ]?hand|pre[- ]?(owned|loved)|used|open[- ]box|ex[- ]?(demo|display)|factory seconds?)\b/i;
 const PART = /\b(replacement|spare|parts?|accessor(y|ies)|compatible with|suits?|fits|filters?|descaler|cleaning (kit|tablets?)|cover|case|sleeve|screen protector|charger|adapter|remote control|gasket|seal|hose|warranty|bracket)\b/i;
+const BUNDLE = /\b(bundles?|(value|twin|double|combo) pack|package deal|pack of \d+|\d+[- ]pack)\b/i;
 const GENERATION = /\b(?:(\d)(?:st|nd|rd|th)[- ]gen(?:eration)?|gen(?:eration)?[- ]?(\d)|mark[- ]?(\d|i{1,3})|mk[- ]?(\d|i{1,3}))\b/gi;
 const generations = (s: string) => [...s.matchAll(GENERATION)].map((m) => (m[1] ?? m[2] ?? m[3] ?? m[4])!.toLowerCase().replace(/^i+$/, (x) => String(x.length)));
 /** The exact model number, however it is spaced or hyphenated, and never as part of a longer one. */
 function hasModel(s: string, model: string) { const m = normaliseModel(model); return !!m && new RegExp(`(?<![A-Z0-9])${[...m].join("[^A-Z0-9]?")}(?![A-Z0-9])`).test(s.toUpperCase()); }
+/** Whether a page's address shows the exact model number. */
+export const modelInAddress = (url: string, model: string) => hasModel(slugOf(url), model);
 /** Model numbers that start like this one but are other products, such as ECAM45086M beside ECAM45086T. */
 function siblings(s: string, model: string) { const m = normaliseModel(model)!, stem = m.slice(0, Math.max(4, Math.ceil(m.length * 0.6))); return s.toUpperCase().split(/[^A-Z0-9-]+/).map((x) => x.replace(/-/g, "")).filter((x) => x.startsWith(stem) && x !== m && /\d/.test(x) && !x.startsWith(m)); }
 const hostOf = (u: string) => { try { return new URL(u).hostname.toLowerCase().replace(/^www\./, ""); } catch { return ""; } };
@@ -82,7 +85,7 @@ export const atStore = (url: string, t: SearchTarget) => { const h = hostOf(url)
 export function matchHit(h: SearchHit, t: SearchTarget): ProductMatch {
   const samePage = pageKey(h.url) === pageKey(t.url), about = `${h.title} ${slugOf(h.url)}`, wanted = `${t.name ?? ""} ${slugOf(t.url)}`, exactModel = !!t.model && hasModel(about, t.model);
   const no = (...reasons: string[]): ProductMatch => ({ ok: false, samePage, exactModel, confidence: 0, reasons });
-  if (USED.test(about) && !USED.test(wanted)) return no("not new"); if (!samePage && PART.test(about) && !PART.test(wanted)) return no("an accessory or part");
+  if (USED.test(about) && !USED.test(wanted)) return no("not new"); if (BUNDLE.test(about) && !BUNDLE.test(wanted)) return no("a bundle"); if (!samePage && PART.test(about) && !PART.test(wanted)) return no("an accessory or part");
   const mine = { ...emptyIdentity(), name: t.name, colour: t.colour, size: t.size }, theirs = { ...emptyIdentity(), name: h.title }, clash = conflicts(mine, theirs); if (clash.length) return no(...clash);
   const a = generations(wanted), b = generations(about); if (a.length && b.length && !a.some((g) => b.includes(g))) return no(`generation:${a[0]}≠${b[0]}`);
   if (t.model) {

@@ -9,13 +9,13 @@ export interface Research { state: string; at: string; queries?: number; price: 
 export interface Listing {
   id: string; url: string; variant_label: string | null; title: string | null; product_id: string | null; match_status: string; match_confidence: number; match_basis: string | null; current_cents: number | null; previous_cents: number | null;
   original_cents: number | null; discount_pct: number | null; low_cents: number | null; low_at: string | null; high_cents: number | null; stock: string; last_confirmed_at: string | null; last_checked_at: string | null; first_confirmed_at: string | null;
-  last_status: string | null; last_reason: string | null; next_check_at: string | null; monitoring_state?: string; research?: Research | null; price_changed_at: string | null; retailer: { id: string; name: string } | null;
+  last_status: string | null; last_reason: string | null; next_check_at: string | null; monitoring_state?: string; research?: Research | null; elsewhere?: { state?: string; model: string | null } | null; price_changed_at: string | null; retailer: { id: string; name: string } | null;
 }
 export interface Rule {
   id: string; type: string; scope: string; listing_id: string | null; threshold_cents: number | null; threshold_pct: number | null; baseline: string; channels: string[]; cooldown_hours: number; status: "active" | "paused" | "suspended";
   suspended_until: string | null; last_triggered_at: string | null; monitored_product_id: string;
 }
-export interface Monitored { id: string; name: string; status: "active" | "paused"; interval_minutes: number; product_id: string | null; created_at: string; monitored_listings: { start_cents: number | null; listing: Listing }[]; monitoring_rules?: Rule[] }
+export interface Monitored { id: string; name: string; status: "active" | "paused"; interval_minutes: number; product_id: string | null; created_at: string; monitored_listings: { start_cents: number | null; /** Added by us, because another store can't be read. */ auto?: boolean; listing: Listing }[]; monitoring_rules?: Rule[] }
 export const LISTING = "id,url,variant_label,title,product_id,match_status,match_confidence,match_basis,current_cents,previous_cents,original_cents,discount_pct,low_cents,low_at,high_cents,stock,last_confirmed_at,last_checked_at,first_confirmed_at,last_status,last_reason,next_check_at,price_changed_at,retailer:retailers(id,name)";
 export const MONITORED = `id,name,status,interval_minutes,product_id,created_at,monitored_listings(start_cents,listing:product_listings(${LISTING}))`;
 /** Uses the app without a plan: the owner, and accounts an administrator exempted. */

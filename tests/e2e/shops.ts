@@ -21,10 +21,12 @@ const unclear = `<!doctype html><html lang="en-AU"><head><title>Acme Desk Lamp D
 export async function startShops(tls: { key: Buffer; cert: Buffer }, controlPort: number) {
   const shop = https.createServer(tls, (q, r) => {
     const host = (q.headers.host ?? "").split(":")[0]!, send = (s: number, b: string, t = "text/html") => { r.writeHead(s, { "content-type": t }); r.end(b); };
+    if (host === "fixture-hardware.com.au" && q.url === "/robots.txt") return send(200, `User-agent: *\nDisallow: /private/\nSitemap: https://${host}/sitemap.xml`, "text/plain");
+    if (host === "fixture-hardware.com.au" && q.url === "/sitemap.xml") return send(200, `<urlset><url><loc>https://${host}/p/makita-dhp486z-hammer-drill</loc></url><url><loc>https://${host}/p/makita-dhp486rte-hammer-drill</loc></url></urlset>`, "application/xml");
     if (q.url === "/robots.txt") return send(200, "User-agent: *\nDisallow: /private/", "text/plain");
     // This shop asks every visitor to prove they are human, so the app must stop there.
     if (host === "fixture-closed.com.au") return send(403, `<html><head><title>Just a moment...</title></head><body><div id="challenge-stage"></div></body></html>`);
-    if (q.url === "/drill") return send(200, product(host));
+    if (q.url === "/drill" || q.url === "/p/makita-dhp486z-hammer-drill") return send(200, product(host));
     const n = /^\/products\/(\d)$/.exec(q.url ?? "")?.[1]; if (n) return send(200, lamp(Number(n)));
     // Lamps whose price also arrives as data, in a list with other products.
     const d = /^\/data\/(\d)$/.exec(q.url ?? "")?.[1]; if (d) return send(200, lamp(Number(d)).replace("</body>", `<script>console.error("Could not load recommendations for jo@example.com");fetch("/api/v1/stock?q=lamp&session=SECRET").then((r) => r.json())</script></body>`));

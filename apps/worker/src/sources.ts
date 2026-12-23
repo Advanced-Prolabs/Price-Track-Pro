@@ -8,7 +8,7 @@ import type { Extraction, ExtractionRequest, Extractor, Job, Policy } from "./jo
 type Db = pg.Pool | pg.PoolClient;
 export interface Attempt { method: SourceMethod; ok: boolean; reason: string | null; cents: number | null; confidence: number; ms: number; agreed: boolean | null; costCents?: number }
 /** Fetches a feed or a provider's answer. `secret` is the name of a server setting, never its value. */
-export type Downloader = (q: { url: string; secret: string | null; header: string; maxBytes: number }) => Promise<{ status: number; body: string }>;
+export type Downloader = (q: { url: string; secret: string | null; header: string; maxBytes: number; /** A store's public file, read only as its robots.txt allows. */ store?: boolean }) => Promise<{ status: number; body: string }>;
 export interface Page { id: string | null; url: string; variantKey: string; currentCents: number | null; identity?: { gtins?: string[]; sku?: string | null; name?: string | null } | null }
 interface DataSource { id: string; kind: "feed" | "provider"; name: string; url: string; format: FeedFormat; mapping: FeedMapping; currency: Currency | null; secret_name: string | null; secret_header: string; daily_limit: number; price_per_call_cents: string; retailer_id: string | null }
 

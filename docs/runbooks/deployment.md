@@ -47,7 +47,9 @@ Then open `/admin`. We recommend turning on two-step sign-in under My sign-in th
 - [ ] A test purchase, refund and cancellation went through in Stripe test mode
 - [ ] A backup was restored into a spare project
 
-## Price search for stores that refuse us
+## Optional: price search for stores that refuse us
+
+This is off and nothing else needs it. Google may ask for money up front: at sign-up it asked us for a $40 hold on the card, and it needs billing details even for free use. Without it, the app follows the same model at stores that allow our checks.
 
 Google's [Agent Search](https://cloud.google.com/generative-ai-app-builder/pricing) gives 10,000 free website searches a month, then charges. The tracker stops at 9,000 (`research_monthly_requests`). Have someone read Google's service terms for storing results before opening to the public: we keep raw answers for 7 days and prices found for good.
 

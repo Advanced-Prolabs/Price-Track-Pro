@@ -83,3 +83,14 @@ test("a store we may not visit still gets a price from search, marked as not ver
   expect((await db.query(`select current_cents, last_confirmed_at from product_listings where url = $1`, [jb])).rows).toEqual([{ current_cents: null, last_confirmed_at: null }]);
   await page.setViewportSize({ width: 390, height: 844 }); await page.goto("/dashboard"); await expect(page.getByText("$1,234", { exact: true })).toBeVisible(); await shot("found-phone"); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test("the same model is found at a store that allows checks, by itself, and shown as that store's price", async ({ page }) => {
+  test.setTimeout(240_000); const shot = shoot(page), buyer = await makeUser({ trial: true }), closed = "https://fixture-closed.com.au/makita-dhp486z-18v-brushless-hammer-drill"; await setPrice("fixture-hardware.com.au", 26900);
+  await db.query(`delete from store_catalogues`); await db.query(`insert into store_catalogues (retailer_id, next_at) select id, now() + interval '7 days' from retailers where name not like 'fixture-%'`); await db.query(`delete from same_model_pages`); await db.query(`update product_listings set elsewhere = null`);
+  // Lists are read only at stores where a price was confirmed before.
+  await db.query(`insert into product_listings (retailer_id, url, last_confirmed_at) select retailer_id, 'https://fixture-hardware.com.au/known', now() from retailer_domains where domain = 'fixture-hardware.com.au' on conflict do nothing`);
+  await signIn(page, buyer.email); await expect(page).toHaveURL(/dashboard/); await page.getByLabel("Product link").fill(closed); await page.getByRole("button", { name: "Track price" }).click();
+  await expect(page.getByText(/looking for the same model at other stores/)).toBeVisible({ timeout: 60_000 }); await page.getByRole("link", { name: "Open the product" }).click(); await expect(page).toHaveURL(/products\//);
+  await expect(page.getByText("We added this store because another one can't be read. This is fixture-hardware.com.au's price.")).toBeVisible({ timeout: 180_000 }); await expect(page.getByText("Best price now, fixture-hardware.com.au")).toBeVisible();
+  await expect(page.getByText("fixture-closed.com.au's own price isn't available. We follow the same product at fixture-hardware.com.au instead.")).toBeVisible(); await shot("elsewhere"); await page.goto("/dashboard"); await expect(page.getByText("at fixture-hardware.com.au", { exact: true })).toBeVisible(); await shot("elsewhere-home");
+});

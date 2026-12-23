@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { change, every, foundPrice, money, stateOf } from "../src/lib/format";
+import { best, change, elsewhereText, every, foundPrice, money, stateOf } from "../src/lib/format";
+import type { Monitored } from "../src/lib/types";
 import { safeNext } from "../src/lib/next-path";
 import { auMobile } from "../src/lib/phone";
 describe("formatting", () => {
@@ -37,4 +38,10 @@ describe("a price found by search", () => {
   const p = { cents: 50000, original_cents: null, stock: "unknown", evidence: "GOOGLE_INDEXED_PRICE", confidence: 87, match: 99, at: "2026-12-20T00:00:00.000Z", url: "https://a.example", source: "Google Search" }, research = { state: "FOUND", at: p.at, price: p }, now = Date.parse("2026-12-23T00:00:00Z");
   it("gives way to a newer price from the store and to age", () => { expect(foundPrice({ research, last_confirmed_at: null }, now)).toBe(p); expect(foundPrice({ research, last_confirmed_at: "2026-12-21T00:00:00+00:00" }, now)).toBeNull(); expect(foundPrice({ research, last_confirmed_at: "2026-12-01T00:00:00+00:00" }, now)).toBe(p); expect(foundPrice({ research, last_confirmed_at: null }, now + 14 * 864e5)).toBeNull(); expect(foundPrice({ last_confirmed_at: null }, now)).toBeNull(); });
   it("is never called monitored or confirmed", () => { const s = stateOf({ monitoring_state: "searched", last_status: "blocked", last_reason: "challenge", last_confirmed_at: null, last_checked_at: null, current_cents: null, research }); expect(s.state).toBe("searched"); expect(`${s.text} ${s.detail}`).not.toMatch(/confirmed|monitoring/i); });
+});
+
+describe("the same model at another store", () => {
+  const l = (name: string, cents: number, state: string) => ({ listing: { id: name, current_cents: cents, monitoring_state: state, stock: "in_stock", last_confirmed_at: null, retailer: { id: name, name } } });
+  it("is the price now, even when the closed store had a lower one", () => expect(best({ monitored_listings: [l("Closed", 100, "unavailable"), l("Open", 200, "active")] } as unknown as Monitored)?.id).toBe("Open"));
+  it("is never called the closed store's price", () => { const r = { id: "1", name: "JB Hi-Fi" }, t = (state?: string, model: string | null = "AB12") => elsewhereText({ retailer: r, elsewhere: { state, model } }, []); expect(elsewhereText({ retailer: r }, ["The Good Guys"])).toBe("JB Hi-Fi's own price isn't available. We follow the same product at The Good Guys instead."); expect(t("LOOKING")).toMatch(/looking for model AB12/); expect(t("NOT_FOUND")).toMatch(/none of the stores/); expect(t("NO_MODEL", null)).toMatch(/no model number/); expect(t()).toBeNull(); });
 });

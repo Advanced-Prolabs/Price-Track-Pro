@@ -38,5 +38,5 @@ writeFileSync(join(out, "Read me.txt"), ["Price Track Pro price checker for Dock
   "3. Right-click the zip file and choose Extract All. In the new folder, double-click \"Start price checker\". It asks for the database address and password once.", "",
   "Prices are checked while the computer is on, awake, signed in and running Docker Desktop. After a restart it carries on by itself.", "Run one price checker: this one, the one from the other zip file, or Render. A second one waits.", "",
   "It visits stores from your internet connection, says that it is Price Track Pro, and stops at a store that refuses.", "The price reader can't reach your home network and never receives the database password.", "The password is kept inside Docker on this computer. To remove it: docker volume rm ptp-checker_database", "",
-  "Email and text alerts: put a file named alerts.env in this folder with the same settings Render would have, one NAME=value per line, then start it again.", "Price search for stores that refuse us: the same file, with SEARCH_GOOGLE_APP and SEARCH_GOOGLE_KEY.", ""].join("\r\n"));
+  "Email and text alerts: put a file named alerts.env in this folder with the same settings Render would have, one NAME=value per line, then start it again.", ""].join("\r\n"));
 console.log(`Built ${out}`);

@@ -11,6 +11,7 @@ import { relayOperator, type OperatorBrowser } from "./operator";
 import { dispatch, providersFromEnv } from "./notify";
 import { databaseSsl } from "./ssl";
 import { Turn } from "./turn";
+import { lookElsewhere } from "./elsewhere";
 import { searchFromEnv } from "./research";
 
 /** A secret can also be given as a file, so that Docker never shows it: DATABASE_URL_FILE names the file with DATABASE_URL. */
@@ -84,6 +85,7 @@ if (!providers.sms) log("warn", "SMS is off: set TWILIO_ACCOUNT_SID, TWILIO_AUTH
 for (let i = 0; i < slots; i++) void slot();
 void (async () => { while (!stopping) { await beat().catch((e: Error) => log("error", "heartbeat failed", { error: e.message })); await pause(15_000); } })();
 void every(30_000, "schedule", async (c) => { await c.query(`select private.recover_jobs()`); await c.query(`select private.recover_browser()`); const n = (await c.query(`select private.enqueue_due_checks(500) as n`)).rows[0].n; if (n) log("info", "checks queued", { n });
+  const more = await lookElsewhere(c); if (more) log("info", "same model looked for elsewhere", { ...more });
   // Present once its migration is installed.
   if (search && (await c.query(`select to_regprocedure('private.enqueue_research(int)') is not null as ok`)).rows[0].ok) { const r = (await c.query(`select private.enqueue_research(20) as n`)).rows[0].n; if (r) log("info", "price searches queued", { n: r }); } });
 void every(800, "operator", async (c) => { if (!(await relayOperator(c, operator))) await pause(1200); });

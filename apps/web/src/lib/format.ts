@@ -74,9 +74,17 @@ export const RESEARCH_WORDS: Record<string, string> = {
 /** The price a search found, while it is newer than any price read at the store and still fresh enough to show. */
 export const foundPrice = (l: Pick<Listing, "research" | "last_confirmed_at">, now = Date.now()) => { const p = l.research?.price; return p && Date.parse(p.at) > Date.parse(l.last_confirmed_at ?? "1970-01-01") && now - Date.parse(p.at) < 14 * 864e5 ? p : null; };
 
+/** For a page that can't be read: whether the same model is followed at other stores, in words. */
+export function elsewhereText(l: Pick<Listing, "elsewhere" | "retailer">, others: string[]): string | null {
+  const s = l.elsewhere?.state, own = `${l.retailer?.name ?? "This store"}'s own price isn't available`;
+  if (others.length) return `${own}. We follow the same product at ${others.join(" and ")} instead.`;
+  return s === "LOOKING" || s === "FOUND" ? `${own}. We're looking for model ${l.elsewhere!.model} at stores that allow our checks.` : s === "NOT_FOUND" ? `${own}, and none of the stores we can read lists this exact model. Paste a link from another store to add it.` : s === "NO_MODEL" ? `${own}, and its link shows no model number, so we can't look for the same product by ourselves. Paste a link from another store to add it.` : null;
+}
+
 export function best(m: Monitored): Listing | null {
-  const ls = m.monitored_listings.map((x) => x.listing).filter((l) => l.current_cents !== null);
-  return ls.sort((a, b) => Number(a.stock === "out_of_stock") - Number(b.stock === "out_of_stock") || a.current_cents! - b.current_cents!)[0] ?? null;
+  // A store that can't be read has only an old price, so it comes after those that can.
+  const ls = m.monitored_listings.map((x) => x.listing).filter((l) => l.current_cents !== null), closed = (l: Listing) => ["unavailable", "searched"].includes(stateOf(l).state);
+  return ls.sort((a, b) => Number(closed(a)) - Number(closed(b)) || Number(a.stock === "out_of_stock") - Number(b.stock === "out_of_stock") || a.current_cents! - b.current_cents!)[0] ?? null;
 }
 
 export const RULE_TYPES: { value: string; label: string; needs: "cents" | "pct" | null; advanced?: boolean }[] = [
