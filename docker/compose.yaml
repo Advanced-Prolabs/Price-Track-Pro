@@ -13,6 +13,7 @@ services:
     # Docker's own profile blocks Chromium's sandbox. This is Playwright's published one, which allows it.
     security_opt: ["seccomp:./seccomp.json", "no-new-privileges:true"]
     cap_drop: [ALL]
+    cap_add: [SYS_CHROOT] # The sandbox shuts itself in with this.
     environment:
       PORT: "8080"
       BROWSER_SLOTS: "2"
