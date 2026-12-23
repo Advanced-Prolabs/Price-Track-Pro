@@ -48,3 +48,32 @@ jobs:
       - run: node scripts/checker/build.mjs "$env:RUNNER_TEMP/Price Track Pro checker" (Get-Command node).Source
       - shell: cmd
         run: call "%RUNNER_TEMP%\Price Track Pro checker\Start price checker.cmd" --self-test
+  # The Docker version for a person's own computer: the price reader starts with Chromium's sandbox on, and can't reach the home network.
+  docker-version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: node docker/build.mjs "$RUNNER_TEMP/Price Track Pro for Docker"
+      # Ubuntu's own limit on user namespaces. Docker Desktop's Linux doesn't have it.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - working-directory: ${{ runner.temp }}/Price Track Pro for Docker/app/docker
+        run: |
+          docker compose --profile setup build --quiet
+          docker compose run --rm -T setup < /dev/null || true # Makes the shared token, then stops because nobody types an address.
+          docker compose up -d --wait reader
+          docker compose cp "$GITHUB_WORKSPACE/docker/check.mjs" reader:/tmp/check.mjs
+          docker compose exec -T reader node /tmp/check.mjs
+  # GitHub's Windows machines can't run Linux containers, so a stand-in for Docker checks the start file itself.
+  docker-start-file-on-windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: node docker/build.mjs "$env:RUNNER_TEMP/Price Track Pro for Docker"
+      - shell: cmd
+        run: docker compose -f "%RUNNER_TEMP%\Price Track Pro for Docker\app\docker\compose.yaml" --profile setup config --quiet
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/checker/build.mjs "$env:RUNNER_TEMP/Zip version"
+      - run: node docker/check-start-file.mjs "$env:RUNNER_TEMP/Price Track Pro for Docker" "$env:RUNNER_TEMP/Zip version/Start price checker.cmd"

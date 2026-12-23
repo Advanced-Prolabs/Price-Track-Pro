@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import http from "node:http";
 import pg from "pg";
 import { emptyResult } from "@ptp/engine";
@@ -8,8 +9,10 @@ import type { Replayer } from "./intelligence";
 import { relayOperator, type OperatorBrowser } from "./operator";
 import { dispatch, providersFromEnv } from "./notify";
 import { databaseSsl } from "./ssl";
+import { Turn } from "./turn";
 
-const need = (k: string) => { const v = process.env[k]; if (!v) throw new Error(`${k} is required`); return v; };
+/** A secret can also be given as a file, so that Docker never shows it: DATABASE_URL_FILE names the file with DATABASE_URL. */
+const need = (k: string) => { const f = process.env[`${k}_FILE`], v = process.env[k] || (f && readFileSync(f, "utf8").trim()); if (!v) throw new Error(`${k} is required`); return v; };
 const version = (process.env.APP_VERSION ?? process.env.RENDER_GIT_COMMIT)?.slice(0, 40) || null;
 /** Warnings and errors also go to the admin area's log. A failure to save one stays in the console only. */
 const log = (level: "info" | "warn" | "error", msg: string, extra: object = {}) => {
@@ -19,9 +22,9 @@ const log = (level: "info" | "warn" | "error", msg: string, extra: object = {}) 
 const db = new pg.Pool({ connectionString: need("DATABASE_URL"), max: Number(process.env.DB_POOL ?? 8), ssl: databaseSsl(need("DATABASE_URL"), process.env) });
 db.on("error", (e) => log("error", "database connection lost", { error: e.message }));
 const extractorUrl = need("EXTRACTOR_URL"), token = need("EXTRACTOR_TOKEN"), appUrl = need("APP_URL").replace(/\/$/, "");
-const slots = Number(process.env.WORKER_SLOTS ?? 4), id = `${process.env.HOSTNAME ?? "worker"}-${randomUUID().slice(0, 8)}`, startedAt = new Date();
+const slots = Number(process.env.WORKER_SLOTS ?? 4), id = `${process.env.HOSTNAME ?? "worker"}-${randomUUID().slice(0, 8)}`, turn = new Turn(db, id);
 const providers = providersFromEnv(process.env);
-let stopping = false, running = 0, done = 0, lastOk = Date.now();
+let stopping = false, waiting: boolean | null = null, running = 0, done = 0, lastOk = Date.now();
 
 /** Asks the price reader. An expected refusal arrives as a short code, such as session_over. */
 async function reader<T>(path: string, body: object | null, timeout = 110_000): Promise<T> {
@@ -40,6 +43,7 @@ const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function slot() {
   while (!stopping) {
+    if (!turn.mine) { await pause(1000); continue; }
     let job: Job | undefined;
     try { job = (await db.query(`select * from private.claim_job($1, 180)`, [id])).rows[0]; lastOk = Date.now(); } catch (e) { log("error", "claim failed", { error: (e as Error).message }); await pause(5000); }
     if (!job) { await pause(1000 + Math.random() * 500); continue; }
@@ -51,6 +55,7 @@ async function slot() {
 /** Repeats a task without overlapping itself. One worker at a time holds the named lock. */
 async function every(ms: number, name: string, fn: (c: pg.PoolClient) => Promise<unknown>, exclusive = true) {
   while (!stopping) {
+    if (!turn.mine) { await pause(1000); continue; }
     try {
       const c = await db.connect();
       try {
@@ -63,18 +68,19 @@ async function every(ms: number, name: string, fn: (c: pg.PoolClient) => Promise
 }
 const beat = async () => {
   if (version) await db.query(`insert into app_releases (source, version) values ('tracker', $1) on conflict (source, version) do update set last_seen_at = now()`, [version]).catch(() => {});
-  await db.query(`insert into worker_heartbeats values ($1, 'tracker', $2, $3, now(), $4) on conflict (worker_id) do update set last_seen_at = now(), stats = excluded.stats`,
-  [id, version, startedAt, JSON.stringify({ slots, running, done, email: providers.email?.name ?? null, sms: providers.sms?.name ?? null, rss_mb: Math.round(process.memoryUsage().rss / 1e6) })]);
+  const was = waiting, ok = await turn.renew(version, { slots, running, done, email: providers.email?.name ?? null, sms: providers.sms?.name ?? null, rss_mb: Math.round(process.memoryUsage().rss / 1e6) });
+  lastOk = Date.now(); waiting = !ok;
+  if (waiting !== was) log("info", waiting ? "another tracker is running, waiting" : "working", { id });
 };
 
-const health = http.createServer((_, res) => { const ok = Date.now() - lastOk < 60_000; res.writeHead(ok ? 200 : 503, { "content-type": "application/json" }); res.end(JSON.stringify({ ok, running, done })); }).listen(Number(process.env.PORT ?? 8081));
-for (const s of ["SIGTERM", "SIGINT"] as const) process.on(s, async () => { if (stopping) return; stopping = true; log("info", "stopping"); for (let i = 0; i < 120 && running; i++) await pause(1000); await db.query(`delete from worker_heartbeats where worker_id = $1`, [id]).catch(() => {}); health.close(); await db.end(); process.exit(0); });
+const health = http.createServer((_, res) => { const ok = Date.now() - lastOk < 60_000; res.writeHead(ok ? 200 : 503, { "content-type": "application/json" }); res.end(JSON.stringify({ ok, waiting, running, done })); }).listen(Number(process.env.PORT ?? 8081));
+for (const s of ["SIGTERM", "SIGINT"] as const) process.on(s, async () => { if (stopping) return; stopping = true; log("info", "stopping"); for (let i = 0; i < 120 && running; i++) await pause(1000); await turn.release().catch(() => {}); health.close(); await db.end(); process.exit(0); });
 
 log("info", "tracker ready", { id, slots, email: providers.email?.name ?? "off", sms: providers.sms?.name ?? "off" });
 if (!providers.email) log("warn", "email is off: set EMAIL_FROM with RESEND_API_KEY or SMTP_URL");
 if (!providers.sms) log("warn", "SMS is off: set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_SENDER");
 for (let i = 0; i < slots; i++) void slot();
-void every(15_000, "heartbeat", beat, false);
+void (async () => { while (!stopping) { await beat().catch((e: Error) => log("error", "heartbeat failed", { error: e.message })); await pause(15_000); } })();
 void every(30_000, "schedule", async (c) => { await c.query(`select private.recover_jobs()`); await c.query(`select private.recover_browser()`); const n = (await c.query(`select private.enqueue_due_checks(500) as n`)).rows[0].n; if (n) log("info", "checks queued", { n }); });
 void every(800, "operator", async (c) => { if (!(await relayOperator(c, operator))) await pause(1200); });
 void every(30_000, "reader", async (c) => { const { startedAt, ...stats } = await reader<{ startedAt: string }>("/v1/stats", null, 10_000);
