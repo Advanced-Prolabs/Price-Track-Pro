@@ -20,3 +20,4 @@ export * from "./platform";
 export * from "./feeds";
 export * from "./visit";
 export * from "./data";
+export * from "./capture";

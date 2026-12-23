@@ -5,16 +5,21 @@ import { z } from "zod";
 import type { FormState } from "@/components/client";
 import { canonicalUrl } from "@ptp/engine";
 import { friendly, RULE_TYPES } from "@/lib/format";
-import { linkKey } from "@/lib/links";
+import { linkKey, linkName } from "@/lib/links";
 import { requireUser } from "@/lib/session";
 
 const id = z.uuid();
 /** Tracks the page at once. The first look then says what was found. */
-export async function trackLink(url: string, variant = "", monitored?: string): Promise<{ id?: string; message?: string; closed?: string }> {
+export async function trackLink(url: string, variant = "", monitored?: string): Promise<{ id?: string; message?: string; closed?: string; assisted?: { id: string; url: string; store: string } }> {
   const { db, user } = await requireUser(), clean = url.trim(), full = /^https?:\/\//i.test(clean) ? clean : `https://${clean}`;
-  let page: string; try { page = canonicalUrl(full, variant).url; } catch { return { message: friendly("bad_url") }; }
+  let page: string, option: string; try { ({ url: page, variantKey: option } = canonicalUrl(full, variant)); } catch { return { message: friendly("bad_url") }; }
   const [{ data: store }, { data: waiting }] = await Promise.all([db.rpc("store_check", { p_url: page }), db.from("url_previews").select("id,url,variant_key,monitored_id").eq("user_id", user.id).eq("status", "pending").eq("track", true).order("created_at", { ascending: false }).limit(50)]);
-  const known = store as { open: boolean; store: string | null } | null;
+  const known = store as { open: boolean; store: string | null; assisted?: boolean } | null;
+  if (known?.open === false && known.assisted) {
+    // Our own checks may not open this store. The product is kept, and the customer captures its price in their browser.
+    const { data, error } = await db.rpc("assisted_start", { p_url: page, p_variant: option, p_name: linkName(page).split(", ").pop() ?? null, p_monitored: id.safeParse(monitored).success ? monitored : null });
+    if (error) return { message: friendly(error.message) }; revalidatePath("/", "layout"); return { assisted: { id: data as string, url: page, store: known.store ?? "this store" } };
+  }
   if (known?.open === false) return { closed: known.store ?? new URL(page).hostname.replace(/^www\./, "") };
   // The same link pasted again joins the look that is already waiting.
   const same = waiting?.find((w) => linkKey(w.url, w.variant_key) === linkKey(full, variant) && (w.monitored_id ?? null) === (monitored ?? null)); if (same) return { id: same.id as string };
@@ -22,11 +27,15 @@ export async function trackLink(url: string, variant = "", monitored?: string): 
   return error ? { message: friendly(error.message) } : { id: data as string };
 }
 export async function trackAlternative(_: FormState, f: FormData): Promise<FormState> {
-  const r = await trackLink(String(f.get("url") ?? ""), "", id.parse(f.get("id"))); if (!r.id) return { message: r.closed ? `${r.closed} doesn't allow automatic price checks.` : r.message };
+  const r = await trackLink(String(f.get("url") ?? ""), "", id.parse(f.get("id"))); if (r.assisted) return { ok: true, message: `Added. Open it at ${r.assisted.store} and press Capture Product.` }; if (!r.id) return { message: r.closed ? `${r.closed} doesn't allow automatic price checks.` : r.message };
   revalidatePath("/", "layout"); return { ok: true, message: "Added. The price appears here once we've read the page." };
 }
 export async function dismissLink(_: FormState, f: FormData): Promise<FormState> {
   const { db } = await requireUser(); return run("/dashboard", db.rpc("dismiss_link", { p_preview: id.parse(f.get("id")) }), "Removed.");
+}
+
+export async function useAutomatic(_: FormState, f: FormData): Promise<FormState> {
+  const { db } = await requireUser(); return run(`/products/${id.parse(f.get("id"))}`, db.rpc("assisted_to_automatic", { p_listing: id.parse(f.get("listing")) }), "We check this page by ourselves from now on.");
 }
 
 const run = async (page: string, q: PromiseLike<{ error: { message: string } | null }>, ok: string): Promise<FormState> => { const { error } = await q; if (error) return { message: friendly(error.message) }; revalidatePath(page); return { ok: true, message: ok }; };

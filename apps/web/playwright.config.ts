@@ -9,6 +9,6 @@ export default defineConfig({
   webServer: [
     { command: "bash ../../tests/e2e/start.sh", url: "http://127.0.0.1:8091", reuseExistingServer: !process.env.CI, stdout: "pipe", timeout: 60_000 },
     { command: "node --import tsx ../../tests/billing/serve.ts", url: "http://127.0.0.1:8095/health", reuseExistingServer: !process.env.CI, timeout: 30_000 },
-    { command: "next build && next start -H 127.0.0.1", url: "http://127.0.0.1:3000/api/health", reuseExistingServer: !process.env.CI, env: web, timeout: 180_000 },
+    { command: "pnpm build && next start -H 127.0.0.1", url: "http://127.0.0.1:3000/api/health", reuseExistingServer: !process.env.CI, env: web, timeout: 180_000 },
   ],
 });

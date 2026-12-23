@@ -4,7 +4,7 @@ import { SUPABASE_KEY, SUPABASE_URL } from "./lib/env";
 import { blockedWhileViewing, VIEW_COOKIE } from "./lib/viewing";
 import { inMaintenance, staysOpen } from "./lib/maintenance";
 
-const PRIVATE = /^\/(dashboard|products|compare|history|alerts|notifications|subscription|settings|support|welcome|accept|admin|mfa)(\/|$)/;
+const PRIVATE = /^\/(dashboard|products|compare|history|alerts|notifications|subscription|settings|support|capture|refresh|welcome|accept|admin|mfa)(\/|$)/;
 
 export async function proxy(req: NextRequest) {
   if (req.cookies.has(VIEW_COOKIE) && blockedWhileViewing(req.method, req.nextUrl.pathname)) return new NextResponse("You are viewing as a customer, so nothing can be changed. Stop viewing first.", { status: 403 });

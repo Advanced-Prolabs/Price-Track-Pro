@@ -5,7 +5,7 @@ import ts from "typescript-eslint";
 export default ts.config(
   { ignores: ["**/dist/**", "**/.next/**", "**/node_modules/**", "**/next-env.d.ts", "**/test-results/**", "supabase/**"] },
   js.configs.recommended, ...ts.configs.recommended,
-  { files: ["**/*.mjs"], languageOptions: { globals: { process: "readonly", console: "readonly", URL: "readonly", fetch: "readonly", setTimeout: "readonly" } } },
+  { files: ["**/*.mjs"], languageOptions: { globals: { process: "readonly", Buffer: "readonly", console: "readonly", URL: "readonly", fetch: "readonly", setTimeout: "readonly" } } },
   { files: ["apps/web/**/*.{ts,tsx}"], plugins: { "react-hooks": hooks }, rules: { "react-hooks/rules-of-hooks": "error", "react-hooks/exhaustive-deps": "error" } },
   { rules: { "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_", caughtErrorsIgnorePattern: "^_" }], eqeqeq: ["error", "always", { null: "ignore" }] } },
   // A browser's own objects and HAR files, message templates and the stand-in for Stripe hold data of any shape.
