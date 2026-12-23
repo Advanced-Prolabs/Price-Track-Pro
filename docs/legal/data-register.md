@@ -1,6 +1,6 @@
 # Data, retention and supplier register
 
-Draft for legal review. This describes what the code does at commit `04d1d1f`. Update it, and the privacy policy, whenever a table, supplier or region changes.
+Draft for legal review. This describes what the code does at commit `56ea2b3`. Update it, and the privacy policy, whenever a table, supplier or region changes.
 
 ## Personal information and how long it stays
 

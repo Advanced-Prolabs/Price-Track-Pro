@@ -1,6 +1,6 @@
 # Compliance checklist
 
-Draft for legal review. Checked against the code at commit `04d1d1f` on 22 December 2026. Recheck before launch.
+Draft for legal review. Checked against the code at commit `56ea2b3` on 22 December 2026. Recheck before launch.
 
 **Status:** **Done** = in the code and confirmed by reading it. **Drafted** = written, awaiting a lawyer. **Missing** = not in the code. **Owner** = a business decision or action.
 
@@ -100,6 +100,7 @@ Do not open SMS until 4, 5 and 6 are done. Do not open payments until 11 and 12 
 | Stops when refused; no CAPTCHA solving or disguise | Done | `packages/engine/src/access.ts` and `failure.ts`. Waits 24 hours by default, longer after each further refusal. At an unreviewed store, three in a row stop it until a person decides. The browser looks for a human check before it clicks or moves the pointer. |
 | Store terms read | Missing | No store reviewed. Any link can be tracked, up to once an hour at an unreviewed store, unless `reviewed_stores_only` is on. |
 | Cookie notices | For the lawyer | Accepted by the browser at the owner's request; cookies kept in memory for up to a day |
+| Customer capture | For the lawyer | Built, with agreement first and each page sent by the customer. On by default (`capture_enabled`), and can be switched off in the admin area. See question 9 in the [assessment](assessment.md) before offering it to the public. |
 | Feeds and data companies | None connected | A written reason is required for each. Add any new company to the supplier register first if it receives personal information. |
 | Prices entered by staff | Done | Who, where and when are recorded, and only staff can read that |
 | Hosting suppliers' own rules on scraping | Open | Supabase bans storing scraped data that breaks a store's terms or robots.txt, or has no explicit authorisation. Vercel bans scrapers, so none runs there. See section 7 of the [assessment](assessment.md). |

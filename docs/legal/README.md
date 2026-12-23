@@ -2,7 +2,7 @@
 
 **Everything here, and every page under `/legal` on the website, is a draft. An Australian-qualified lawyer has not reviewed it. It is not legal advice, and it does not certify the service. Do not launch until a lawyer has approved it.**
 
-Law and supplier facts were checked on 22 December 2026 against the code at commit `04d1d1f`.
+Law and supplier facts were checked on 22 December 2026 against the code at commit `56ea2b3`.
 
 | File | What it is |
 |---|---|
