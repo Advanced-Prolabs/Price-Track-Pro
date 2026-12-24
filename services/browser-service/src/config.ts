@@ -1,0 +1,278 @@
+import { z } from "zod";
+
+/**
+ * Runtime configuration. Everything is environment driven so the service can run
+ * unchanged in Docker Compose, a single VM or a managed container platform.
+ */
+
+const csv = (value: string): string[] =>
+  value
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+
+const bool = (fallback: boolean) =>
+  z
+    .string()
+    .optional()
+    .transform((value) => {
+      if (value === undefined || value === "") return fallback;
+      return ["1", "true", "yes", "on"].includes(value.toLowerCase());
+    });
+
+const int = (fallback: number, min: number, max: number) =>
+  z
+    .string()
+    .optional()
+    .transform((value, ctx) => {
+      if (value === undefined || value.trim() === "") return fallback;
+      if (!/^-?\d+$/.test(value.trim())) {
+        ctx.addIssue({ code: "custom", message: `expected an integer, received "${value}"` });
+        return z.NEVER;
+      }
+      const parsed = Number.parseInt(value, 10);
+      if (parsed < min || parsed > max) {
+        ctx.addIssue({ code: "custom", message: `expected ${min}..${max}, received ${parsed}` });
+        return z.NEVER;
+      }
+      return parsed;
+    });
+
+const Schema = z.object({
+  NODE_ENV: z.string().default("production"),
+  LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
+  PORT: int(8080, 1, 65535),
+  HOST: z.string().default("0.0.0.0"),
+
+  DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
+  DATABASE_POOL_MAX: int(10, 1, 200),
+  DATABASE_SSL: bool(false),
+
+  /** Comma separated list of accepted API keys. First entry is the primary key. */
+  API_KEYS: z.string().min(1, "API_KEYS is required"),
+  /** HMAC-SHA256 secret used to sign outbound webhook payloads. */
+  WEBHOOK_SIGNING_SECRET: z.string().min(16, "WEBHOOK_SIGNING_SECRET must be at least 16 characters"),
+  /** Optional secondary secret accepted during rotation. */
+  WEBHOOK_SIGNING_SECRET_PREVIOUS: z.string().optional(),
+
+  /** Scheduling. */
+  SCHEDULER_TICK_MS: int(5000, 100, 600000),
+  SCHEDULER_BATCH_SIZE: int(25, 1, 500),
+  SCHEDULER_LEASE_SECONDS: int(120, 10, 3600),
+  SCHEDULER_ENABLED: bool(true),
+  MIN_FREQUENCY_SECONDS: int(60, 10, 86400),
+  DEFAULT_MAX_FREQUENCY_SECONDS: int(604800, 60, 2592000),
+
+  /** Execution concurrency and politeness. */
+  MAX_CONCURRENT_EXECUTIONS: int(2, 1, 64),
+  PER_DOMAIN_MAX_CONCURRENT: int(1, 1, 16),
+  PER_DOMAIN_MIN_SPACING_MS: int(3000, 0, 600000),
+  RETRY_MAX_ATTEMPTS: int(3, 1, 20),
+  RETRY_BASE_DELAY_SECONDS: int(30, 1, 3600),
+  RETRY_MAX_DELAY_SECONDS: int(3600, 10, 86400),
+
+  /** Browser engine. */
+  BROWSER_HEADLESS: bool(true),
+  BROWSER_NAVIGATION_TIMEOUT_MS: int(45000, 1000, 300000),
+  BROWSER_WAIT_AFTER_LOAD_MS: int(1500, 0, 60000),
+  BROWSER_MAX_CONTEXTS: int(2, 1, 16),
+  BROWSER_SANDBOX: bool(true),
+  BROWSER_PROXY_URL: z.string().optional(),
+  BROWSER_STORAGE_DIR: z.string().default("./.browser-state"),
+
+  /** Search engine fallback used only when the direct page cannot be read. */
+  SEARCH_FALLBACK_ENABLED: bool(true),
+  SEARCH_FALLBACK_MAX_ATTEMPTS: int(2, 0, 5),
+  SEARCH_ENGINE_URL: z.string().default("https://www.google.com/search?q={query}"),
+  GOOGLE_CSE_API_KEY: z.string().optional(),
+  GOOGLE_CSE_ID: z.string().optional(),
+  /** Median market price for identical product titles. Never written as an observed price. */
+  MARKET_PRICE_REFERENCE_ENABLED: bool(false),
+
+  /** Network policy. */
+  DOMAIN_ALLOWLIST: z.string().optional().default(""),
+  DOMAIN_DENYLIST: z.string().optional().default(""),
+  ALLOW_PRIVATE_NETWORK_TARGETS: bool(false),
+  ALLOW_LOCALHOST_TARGETS: bool(false),
+  /** Test-only escape hatch used by the mocked retailer fixtures. */
+  ALLOW_INSECURE_TARGETS: bool(false),
+  MAX_REDIRECTS: int(5, 0, 20),
+  /** Optional extra CIDR ranges that must be refused. */
+  BLOCKED_CIDRS: z.string().optional().default(""),
+
+  /** Webhook delivery. */
+  WEBHOOK_DELIVERY_ENABLED: bool(true),
+  WEBHOOK_TIMEOUT_MS: int(10000, 500, 120000),
+  WEBHOOK_MAX_ATTEMPTS: int(6, 1, 50),
+  WEBHOOK_BASE_DELAY_SECONDS: int(30, 1, 3600),
+  WEBHOOK_MAX_DELAY_SECONDS: int(3600, 10, 86400),
+  WEBHOOK_BATCH_SIZE: int(20, 1, 500),
+  WEBHOOK_POLL_MS: int(2000, 200, 120000),
+  WEBHOOK_DEAD_LETTER_AFTER_ATTEMPTS: int(6, 1, 50),
+
+  /** API protection. */
+  RATE_LIMIT_PER_MINUTE: int(120, 1, 100000),
+  RATE_LIMIT_BURST: int(40, 1, 100000),
+  AUDIT_LOG_ENABLED: bool(true),
+  RETENTION_DAYS: int(180, 1, 3650),
+});
+
+export type RawConfig = z.input<typeof Schema>;
+
+export interface AppConfig {
+  nodeEnv: string;
+  logLevel: string;
+  port: number;
+  host: string;
+  database: { url: string; poolMax: number; ssl: boolean };
+  apiKeys: string[];
+  webhook: {
+    signingSecret: string;
+    previousSigningSecret?: string;
+    deliveryEnabled: boolean;
+    timeoutMs: number;
+    maxAttempts: number;
+    baseDelaySeconds: number;
+    maxDelaySeconds: number;
+    batchSize: number;
+    pollMs: number;
+    deadLetterAfterAttempts: number;
+  };
+  scheduler: {
+    tickMs: number;
+    batchSize: number;
+    leaseSeconds: number;
+    enabled: boolean;
+    minFrequencySeconds: number;
+    maxFrequencySeconds: number;
+  };
+  execution: {
+    maxConcurrent: number;
+    perDomainMaxConcurrent: number;
+    perDomainMinSpacingMs: number;
+    retryMaxAttempts: number;
+    retryBaseDelaySeconds: number;
+    retryMaxDelaySeconds: number;
+  };
+  browser: {
+    headless: boolean;
+    navigationTimeoutMs: number;
+    waitAfterLoadMs: number;
+    maxContexts: number;
+    sandbox: boolean;
+    proxyUrl?: string;
+    storageDir: string;
+  };
+  search: {
+    fallbackEnabled: boolean;
+    maxAttempts: number;
+    engineUrl: string;
+    cseApiKey?: string;
+    cseId?: string;
+    marketPriceReferenceEnabled: boolean;
+  };
+  network: {
+    allowlist: string[];
+    denylist: string[];
+    allowPrivate: boolean;
+    allowLocalhost: boolean;
+    allowInsecure: boolean;
+    maxRedirects: number;
+    blockedCidrs: string[];
+  };
+  rateLimit: { perMinute: number; burst: number };
+  auditLogEnabled: boolean;
+  retentionDays: number;
+}
+
+export class ConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ConfigError";
+  }
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+  const parsed = Schema.safeParse(env);
+  if (!parsed.success) {
+    const issues = parsed.error.issues
+      .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
+      .join("; ");
+    throw new ConfigError(`Invalid configuration: ${issues}`);
+  }
+  const v = parsed.data;
+
+  const apiKeys = csv(v.API_KEYS);
+  if (apiKeys.length === 0) throw new ConfigError("API_KEYS must contain at least one key");
+  for (const key of apiKeys) {
+    if (key.length < 16) {
+      throw new ConfigError("Every API key must be at least 16 characters long");
+    }
+  }
+
+  return {
+    nodeEnv: v.NODE_ENV,
+    logLevel: v.LOG_LEVEL,
+    port: v.PORT,
+    host: v.HOST,
+    database: { url: v.DATABASE_URL, poolMax: v.DATABASE_POOL_MAX, ssl: v.DATABASE_SSL },
+    apiKeys,
+    webhook: {
+      signingSecret: v.WEBHOOK_SIGNING_SECRET,
+      previousSigningSecret: v.WEBHOOK_SIGNING_SECRET_PREVIOUS || undefined,
+      deliveryEnabled: v.WEBHOOK_DELIVERY_ENABLED,
+      timeoutMs: v.WEBHOOK_TIMEOUT_MS,
+      maxAttempts: v.WEBHOOK_MAX_ATTEMPTS,
+      baseDelaySeconds: v.WEBHOOK_BASE_DELAY_SECONDS,
+      maxDelaySeconds: v.WEBHOOK_MAX_DELAY_SECONDS,
+      batchSize: v.WEBHOOK_BATCH_SIZE,
+      pollMs: v.WEBHOOK_POLL_MS,
+      deadLetterAfterAttempts: v.WEBHOOK_DEAD_LETTER_AFTER_ATTEMPTS,
+    },
+    scheduler: {
+      tickMs: v.SCHEDULER_TICK_MS,
+      batchSize: v.SCHEDULER_BATCH_SIZE,
+      leaseSeconds: v.SCHEDULER_LEASE_SECONDS,
+      enabled: v.SCHEDULER_ENABLED,
+      minFrequencySeconds: v.MIN_FREQUENCY_SECONDS,
+      maxFrequencySeconds: v.DEFAULT_MAX_FREQUENCY_SECONDS,
+    },
+    execution: {
+      maxConcurrent: v.MAX_CONCURRENT_EXECUTIONS,
+      perDomainMaxConcurrent: v.PER_DOMAIN_MAX_CONCURRENT,
+      perDomainMinSpacingMs: v.PER_DOMAIN_MIN_SPACING_MS,
+      retryMaxAttempts: v.RETRY_MAX_ATTEMPTS,
+      retryBaseDelaySeconds: v.RETRY_BASE_DELAY_SECONDS,
+      retryMaxDelaySeconds: v.RETRY_MAX_DELAY_SECONDS,
+    },
+    browser: {
+      headless: v.BROWSER_HEADLESS,
+      navigationTimeoutMs: v.BROWSER_NAVIGATION_TIMEOUT_MS,
+      waitAfterLoadMs: v.BROWSER_WAIT_AFTER_LOAD_MS,
+      maxContexts: v.BROWSER_MAX_CONTEXTS,
+      sandbox: v.BROWSER_SANDBOX,
+      proxyUrl: v.BROWSER_PROXY_URL || undefined,
+      storageDir: v.BROWSER_STORAGE_DIR,
+    },
+    search: {
+      fallbackEnabled: v.SEARCH_FALLBACK_ENABLED,
+      maxAttempts: v.SEARCH_FALLBACK_MAX_ATTEMPTS,
+      engineUrl: v.SEARCH_ENGINE_URL,
+      cseApiKey: v.GOOGLE_CSE_API_KEY || undefined,
+      cseId: v.GOOGLE_CSE_ID || undefined,
+      marketPriceReferenceEnabled: v.MARKET_PRICE_REFERENCE_ENABLED,
+    },
+    network: {
+      allowlist: csv(v.DOMAIN_ALLOWLIST),
+      denylist: csv(v.DOMAIN_DENYLIST),
+      allowPrivate: v.ALLOW_PRIVATE_NETWORK_TARGETS,
+      allowLocalhost: v.ALLOW_LOCALHOST_TARGETS,
+      allowInsecure: v.ALLOW_INSECURE_TARGETS,
+      maxRedirects: v.MAX_REDIRECTS,
+      blockedCidrs: csv(v.BLOCKED_CIDRS),
+    },
+    rateLimit: { perMinute: v.RATE_LIMIT_PER_MINUTE, burst: v.RATE_LIMIT_BURST },
+    auditLogEnabled: v.AUDIT_LOG_ENABLED,
+    retentionDays: v.RETENTION_DAYS,
+  };
+}
