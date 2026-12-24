@@ -21,5 +21,5 @@ export default async function StoreCompatibility({ params }: { params: Promise<{
     <section><H2 note="Each way is measured by itself. The cheapest one that keeps matching the browser is used.">Ways to get a price</H2><Methods s={s} action={write ? (x) => x.method === "human" || x.method === "adapter" ? null : <Act open={x.enabled ? "Turn off" : "Turn on"} action={setSource} label={x.enabled ? "Turn off" : "Turn on"} hidden={{ id: s.id, method: x.method, on: String(!x.enabled) }} /> : undefined} /></section>
     <section><H2>Tracked products here</H2><Pages items={c.products} /></section>
     <section><H2>Latest problems and what was done</H2><Failures items={c.recent} /></section>
-    <section><H2>Feeds and data providers for this store</H2><DataSources items={c.data_sources} stores={[[s.id, s.name]]} write={write} /></section></div>;
+    <section><H2>Feeds and data providers for this store</H2><DataSources items={c.data_sources.filter((d) => !d.supplier_id)} stores={[[s.id, s.name]]} write={write} /></section></div>;
 }
