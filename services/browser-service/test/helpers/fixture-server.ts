@@ -6,14 +6,19 @@ import {
   AGGREGATE_OFFER_PAGE,
   AMBIGUOUS_PRICES_PAGE,
   CAPTCHA_PAGE,
+  DELIVERY_AND_INSTALLMENT_ONLY_PAGE,
   EMPTY_SHELL_PAGE,
   JSON_LD_PRODUCT_PAGE,
   JS_RENDERED_PAGE,
+  MALFORMED_JSON_LD_PAGE,
   MICRODATA_PAGE,
+  MISSING_PRICE_PAGE,
   NOT_FOUND_PAGE,
+  OUT_OF_STOCK_PAGE,
   RATE_LIMITED_PAGE,
   RRP_AND_SALE_PAGE,
   SELECTOR_ONLY_PAGE,
+  THOUSANDS_AND_DISCOUNT_PAGE,
   USD_PAGE,
 } from "../fixtures/pages.js";
 
@@ -59,6 +64,11 @@ const PAGES: Record<string, { status: number; body: string; contentType?: string
   "/product/not-found": { status: 404, body: NOT_FOUND_PAGE },
   "/product/rate-limited": { status: 429, body: RATE_LIMITED_PAGE },
   "/product/server-error": { status: 503, body: "<html><body><h1>Service unavailable</h1></body></html>" },
+  "/product/out-of-stock": { status: 200, body: OUT_OF_STOCK_PAGE },
+  "/product/delivery-only": { status: 200, body: DELIVERY_AND_INSTALLMENT_ONLY_PAGE },
+  "/product/missing-price": { status: 200, body: MISSING_PRICE_PAGE },
+  "/product/thousands": { status: 200, body: THOUSANDS_AND_DISCOUNT_PAGE },
+  "/product/malformed-json-ld": { status: 200, body: MALFORMED_JSON_LD_PAGE },
 };
 
 export async function startFixtureServer(): Promise<FixtureServer> {

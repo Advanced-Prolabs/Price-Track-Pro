@@ -209,3 +209,93 @@ export const JS_RENDERED_PAGE = `<!doctype html>
   </script>
 </body>
 </html>`;
+
+/** Out-of-stock product: price is present but availability says OutOfStock. */
+export const OUT_OF_STOCK_PAGE = `<!doctype html>
+<html lang="en-AU">
+<head>
+  <title>Sold out — Harvey Norman</title>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    "name": "Dyson Airwrap Multi-Styler",
+    "offers": {
+      "@type": "Offer",
+      "price": "799.00",
+      "priceCurrency": "AUD",
+      "availability": "https://schema.org/OutOfStock"
+    }
+  }
+  </script>
+</head>
+<body>
+  <main>
+    <h1>Dyson Airwrap Multi-Styler</h1>
+    <div class="availability">Out of stock</div>
+  </main>
+</body>
+</html>`;
+
+/**
+ * A product page with no selling price anywhere. The only currency amounts are a
+ * delivery charge, an instalment and an "afterpay" hint — none of which may be
+ * reported as the product's price.
+ */
+export const DELIVERY_AND_INSTALLMENT_ONLY_PAGE = `<!doctype html>
+<html lang="en-AU">
+<head><title>Accessory — Officeworks</title></head>
+<body>
+  <main>
+    <h1>USB-C Charger 65W</h1>
+    <div class="product-details">
+      <p class="delivery">Flat rate delivery $9.95</p>
+      <p class="afterpay">4 payments of $12.25 with Afterpay</p>
+      <p class="instalments">or $49.00 per month interest free</p>
+    </div>
+  </main>
+</body>
+</html>`;
+
+/** A product shell that has a title but no price markup at all. */
+export const MISSING_PRICE_PAGE = `<!doctype html>
+<html lang="en-AU">
+<head><title>Product page — no price</title></head>
+<body>
+  <main>
+    <h1>Bosch Cordless Brushless Drill</h1>
+    <p class="description">This product is currently unavailable at this location.</p>
+  </main>
+</body>
+</html>`;
+
+/** Prices with thousands separators and two-decimal cents, plus a former price. */
+export const THOUSANDS_AND_DISCOUNT_PAGE = `<!doctype html>
+<html lang="en-AU">
+<head><title>LG OLED — The Good Guys</title></head>
+<body>
+  <main>
+    <h1>LG 77-inch OLED evo G5 TV</h1>
+    <div class="price-block">
+      <span class="was-price">Was $8,499.00</span>
+      <span class="now-price" data-testid="now-price">$6,299.50</span>
+      <span class="discount">Save $2,199.50</span>
+    </div>
+    <div class="stock-status">In stock</div>
+  </main>
+</body>
+</html>`;
+
+/** Malformed JSON-LD plus no usable visible price: must fail cleanly. */
+export const MALFORMED_JSON_LD_PAGE = `<!doctype html>
+<html lang="en-AU">
+<head>
+  <title>Broken markup</title>
+  <script type="application/ld+json">{ "@type": "Product", "name": "Broken", "offers": { "price": </script>
+</head>
+<body>
+  <main>
+    <h1>Broken product page</h1>
+  </main>
+</body>
+</html>`;
