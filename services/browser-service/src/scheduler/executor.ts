@@ -63,6 +63,20 @@ const KIND_TO_ERROR: Record<PageKind, ErrorCode> = {
   server_error: "HTTP_ERROR",
 };
 
+/** Destination-policy codes that are also execution error codes. */
+const POLICY_ERROR_CODES: Record<string, ErrorCode> = {
+  BLOCKED_DESTINATION: "BLOCKED_DESTINATION",
+  BLOCKED_REDIRECT: "BLOCKED_REDIRECT",
+  DNS_FAILURE: "DNS_FAILURE",
+  INVALID_URL: "INVALID_URL",
+  DOMAIN_NOT_ALLOWED: "DOMAIN_NOT_ALLOWED",
+};
+
+function policyErrorCode(code: string | undefined): ErrorCode | null {
+  if (!code) return null;
+  return POLICY_ERROR_CODES[code] ?? null;
+}
+
 export interface ExecutorTickResult {
   claimed: number;
   succeeded: number;
@@ -236,7 +250,12 @@ export class Executor {
       }
 
       if (page.classification.kind !== "product") {
-        const code = KIND_TO_ERROR[page.classification.kind];
+        // The destination policy refuses a navigation with an explicit code
+        // (blocked address, blocked redirect, unresolvable host, disallowed
+        // domain). That code is more precise than the generic page-kind
+        // mapping, so it wins when present.
+        const policyCode = policyErrorCode(page.blockedCode);
+        const code = policyCode ?? KIND_TO_ERROR[page.classification.kind];
         return {
           status: "failed",
           errorCode: code,

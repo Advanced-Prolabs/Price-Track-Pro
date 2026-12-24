@@ -43,6 +43,13 @@ export interface NavigationSnapshot {
   classification: PageClassification;
   redirects: Array<{ from: string; to: string; status: number }>;
   blockedRequests: Array<{ url: string; reason: string }>;
+  /**
+   * Set when the navigation was refused by the destination policy: the policy
+   * code (BLOCKED_DESTINATION, BLOCKED_REDIRECT, DNS_FAILURE, INVALID_URL,
+   * DOMAIN_NOT_ALLOWED) that ended it. Lets the executor report the exact
+   * reason instead of a generic access restriction.
+   */
+  blockedCode?: string;
   timings: { startedAt: string; loadedAt: string; durationMs: number };
   /** Headers of the main document response. */
   headers: Record<string, string>;
@@ -170,7 +177,7 @@ export class BrowserEngine {
     return this.withContext<NavigationSnapshot>(async (context) => {
       const page = await context.newPage();
       const redirects: NavigationSnapshot["redirects"] = [];
-      const blocked: NavigationSnapshot["blockedRequests"] = [];
+      const blocked: Array<{ url: string; reason: string; code?: NavigationSnapshot["blockedCode"] }> = [];
       const mainRequests = new Map<Request, { url: string }>();
       const startedAt = Date.now();
 
@@ -180,7 +187,7 @@ export class BrowserEngine {
         const isNavigation = request.isNavigationRequest();
         const decision = await this.policyCache.check(requestUrl, { mainFrame: isNavigation });
         if (!decision.allowed) {
-          blocked.push({ url: requestUrl, reason: decision.reason ?? "blocked" });
+          blocked.push({ url: requestUrl, reason: decision.reason ?? "blocked", code: decision.code });
           // A blocked document navigation becomes a 403 the page can see.
           await route.abort("blockedbyclient").catch(() => {});
           return;
@@ -217,7 +224,16 @@ export class BrowserEngine {
         const message = error instanceof Error ? error.message : String(error);
         // An aborted first request (blocked destination) surfaces here.
         if (blocked.length > 0 && /ERR_BLOCKED|blockedbyclient|net::ERR/i.test(message)) {
-          return this.blockedSnapshot(url, blocked[0]!.reason, "BLOCKED_DESTINATION", startedAt);
+          const first = blocked[0]!;
+          const code = first.code ?? "BLOCKED_DESTINATION";
+          return this.blockedSnapshot(
+            url,
+            first.reason,
+            // A request that was refused part-way through navigation is a
+            // redirect (or subresource) refusal, not the monitor's own URL.
+            code === "BLOCKED_DESTINATION" && redirects.length > 0 ? "BLOCKED_REDIRECT" : code,
+            startedAt,
+          );
         }
         throw error;
       }
@@ -255,7 +271,7 @@ export class BrowserEngine {
         bodyText,
         classification,
         redirects,
-        blockedRequests: blocked,
+        blockedRequests: blocked.map((entry) => ({ url: entry.url, reason: entry.reason })),
         timings: {
           startedAt: new Date(startedAt).toISOString(),
           loadedAt: new Date(loadedAt).toISOString(),
@@ -277,6 +293,7 @@ export class BrowserEngine {
       classification: { kind: "access_denied", reason: `${code}: ${reason}` },
       redirects: [],
       blockedRequests: [{ url, reason }],
+      blockedCode: code,
       timings: { startedAt: new Date(startedAt).toISOString(), loadedAt: new Date().toISOString(), durationMs: Date.now() - startedAt },
       headers: {},
     };

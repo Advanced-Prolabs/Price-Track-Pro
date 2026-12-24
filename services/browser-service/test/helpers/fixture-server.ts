@@ -5,9 +5,12 @@ import {
   ACCESS_DENIED_PAGE,
   AGGREGATE_OFFER_PAGE,
   AMBIGUOUS_PRICES_PAGE,
+  AU_DOLLAR_FORMATS_PAGE,
   CAPTCHA_PAGE,
   DELIVERY_AND_INSTALLMENT_ONLY_PAGE,
+  DUPLICATED_JSON_LD_PAGE,
   EMPTY_SHELL_PAGE,
+  HANGING_PAGE,
   JSON_LD_PRODUCT_PAGE,
   JS_RENDERED_PAGE,
   MALFORMED_JSON_LD_PAGE,
@@ -19,6 +22,7 @@ import {
   RRP_AND_SALE_PAGE,
   SELECTOR_ONLY_PAGE,
   THOUSANDS_AND_DISCOUNT_PAGE,
+  US_DOLLAR_FORMAT_PAGE,
   USD_PAGE,
 } from "../fixtures/pages.js";
 
@@ -69,6 +73,9 @@ const PAGES: Record<string, { status: number; body: string; contentType?: string
   "/product/missing-price": { status: 200, body: MISSING_PRICE_PAGE },
   "/product/thousands": { status: 200, body: THOUSANDS_AND_DISCOUNT_PAGE },
   "/product/malformed-json-ld": { status: 200, body: MALFORMED_JSON_LD_PAGE },
+  "/product/au-dollars": { status: 200, body: AU_DOLLAR_FORMATS_PAGE },
+  "/product/us-dollars": { status: 200, body: US_DOLLAR_FORMAT_PAGE },
+  "/product/duplicated-json-ld": { status: 200, body: DUPLICATED_JSON_LD_PAGE },
 };
 
 export async function startFixtureServer(): Promise<FixtureServer> {
@@ -125,6 +132,15 @@ export async function startFixtureServer(): Promise<FixtureServer> {
       return;
     }
 
+    // ---- a page that never finishes responding (navigation timeout) -------
+    if (path === "/product/never-responds") {
+      // Headers are sent so the request is accepted, but the body never ends: the
+      // browser's navigation timeout must fire and the engine must report it.
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.write("<!doctype html><html><body><main><h1>Never finishes</h1>");
+      return;
+    }
+
     // ---- fixture pages ------------------------------------------------------
     const page = PAGES[path];
     if (page) {
@@ -175,6 +191,9 @@ export async function startFixtureServer(): Promise<FixtureServer> {
       }
     },
     async close() {
+      // Close idle/keep-alive sockets too, so a fixture page that never responds
+      // cannot hold the test process open.
+      server.closeAllConnections?.();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
   };

@@ -299,3 +299,98 @@ export const MALFORMED_JSON_LD_PAGE = `<!doctype html>
   </main>
 </body>
 </html>`;
+
+/**
+ * An Australian page that uses the explicit A$ / AU$ prefixes rather than a bare
+ * dollar sign. Both prefixes mean AUD and must be recognised as such.
+ */
+export const AU_DOLLAR_FORMATS_PAGE = `<!doctype html>
+<html lang="en-AU">
+<head><title>A$ / AU$ listing — Kogan</title></head>
+<body>
+  <main>
+    <h1>Apple MacBook Air 13-inch M4</h1>
+    <div class="price-cluster">
+      <span class="was-price">AU$1,799.00</span>
+      <span class="now-price" data-testid="now-price">A$1,449.00</span>
+    </div>
+    <div class="stock-status">In stock</div>
+  </main>
+</body>
+</html>`;
+
+/** A page that prices the product with the explicit US$ prefix (USD). */
+export const US_DOLLAR_FORMAT_PAGE = `<!doctype html>
+<html lang="en-US">
+<head><title>US$ listing — B&amp;H</title></head>
+<body>
+  <main>
+    <h1>Sony Alpha A7 IV Body</h1>
+    <div class="product-price" data-testid="product-price">US$2,498.00</div>
+    <div class="availability">In stock</div>
+  </main>
+</body>
+</html>`;
+
+/**
+ * A page with two JSON-LD blocks describing the same product. Retailers often
+ * emit a Product block and a separate Organization block; a duplicated product
+ * must still produce a single, unambiguous price.
+ */
+export const DUPLICATED_JSON_LD_PAGE = `<!doctype html>
+<html lang="en-AU">
+<head>
+  <title>Duplicated JSON-LD — JB Hi-Fi</title>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    "name": "Sonos Era 300 Speaker",
+    "offers": {
+      "@type": "Offer",
+      "price": "749.00",
+      "priceCurrency": "AUD",
+      "availability": "https://schema.org/InStock"
+    }
+  }
+  </script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    "name": "Sonos Era 300 Speaker",
+    "offers": {
+      "@type": "Offer",
+      "price": "749.00",
+      "priceCurrency": "AUD",
+      "availability": "https://schema.org/InStock"
+    }
+  }
+  </script>
+</head>
+<body>
+  <main>
+    <h1>Sonos Era 300 Speaker</h1>
+    <div class="product-price" data-testid="product-price">$749.00</div>
+  </main>
+</body>
+</html>`;
+
+/**
+ * A page whose response never completes. Used to prove the navigation timeout
+ * is enforced and reported as a timeout rather than a price.
+ */
+export const HANGING_PAGE = `<!doctype html>
+<html lang="en-AU">
+<head><title>Loading forever...</title></head>
+<body>
+  <main>
+    <h1>Slow product</h1>
+    <div id="price-container"></div>
+    <script>
+      // Never resolves: keeps a document request open.
+      window.__hang = new Promise(function () {});
+    </script>
+  </main>
+</body>
+</html>`;

@@ -18,10 +18,12 @@ import {
  * still caught by the per-address check on first resolution.
  */
 
+export type RequestPolicyCode = "BLOCKED_DESTINATION" | "DOMAIN_NOT_ALLOWED" | "INVALID_URL" | "BLOCKED_REDIRECT" | "DNS_FAILURE";
+
 export interface RequestDecision {
   allowed: boolean;
   reason?: string;
-  code?: "BLOCKED_DESTINATION" | "DOMAIN_NOT_ALLOWED" | "INVALID_URL" | "BLOCKED_REDIRECT";
+  code?: RequestPolicyCode;
 }
 
 interface CacheEntry {
@@ -79,11 +81,14 @@ export class HostPolicyCache {
     } else {
       try {
         addresses = await this.resolver.resolve(target.hostname);
-      } catch {
-        return { allowed: false, code: "BLOCKED_DESTINATION", reason: `could not resolve ${target.hostname}` };
+      } catch (error) {
+        // A resolution failure is transient (the retailer's DNS may be down), so
+        // it is reported as DNS_FAILURE rather than as a policy violation.
+        const detail = error instanceof Error ? error.message : String(error);
+        return { allowed: false, code: "DNS_FAILURE", reason: `could not resolve ${target.hostname}: ${detail}` };
       }
       if (addresses.length === 0) {
-        return { allowed: false, code: "BLOCKED_DESTINATION", reason: `no addresses for ${target.hostname}` };
+        return { allowed: false, code: "DNS_FAILURE", reason: `no addresses for ${target.hostname}` };
       }
       this.cache.set(target.hostname, { addresses, expiresAt: now + this.ttlMs });
     }
