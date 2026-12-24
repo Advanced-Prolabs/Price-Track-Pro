@@ -1,6 +1,7 @@
-import { loadConfig } from "../config.js";
+import { loadDatabaseConfig } from "../database-config.js";
+import { ConfigError } from "../config-error.js";
 import { createLogger } from "../logger.js";
-import { createPool, poolOptionsFromConfig } from "../db/pool.js";
+import { createPool } from "../db/pool.js";
 import { resolveMigrationsDir, runMigrations } from "../db/migrate.js";
 import { ProfileRepository } from "../db/repositories/profiles.js";
 import { allAdapters } from "../retailers/adapters/index.js";
@@ -15,11 +16,14 @@ import { newId } from "../domain/ids.js";
  * runtime: an operator can update a selector in extraction_rules after a
  * retailer changes its markup, without rebuilding the image. Every write is an
  * idempotent upsert, so running this repeatedly is safe.
+ *
+ * Seeding only needs database access, so it uses the database-only
+ * configuration loader: no API keys or webhook secrets are required.
  */
 async function main(): Promise<void> {
-  const config = loadConfig(process.env);
+  const config = loadDatabaseConfig(process.env);
   const logger = createLogger(config.logLevel, { role: "seed" });
-  const pool = createPool(poolOptionsFromConfig(config));
+  const pool = createPool(config.database);
 
   try {
     // Seeding presumes the schema exists; applying migrations here means the
@@ -66,13 +70,15 @@ async function main(): Promise<void> {
     logger.info(summary, "retailer adapters seeded");
     process.stdout.write(JSON.stringify(summary) + "\n");
   } finally {
-    await pool.end();
+    await pool.end().catch(() => {
+      /* the pool may already be closed after a fatal connection error */
+    });
   }
 }
 
 main().catch((error: unknown) => {
-  process.stderr.write(
-    JSON.stringify({ level: "fatal", msg: "seed failed", error: error instanceof Error ? error.message : String(error) }) + "\n",
-  );
+  const message = error instanceof Error ? error.message : String(error);
+  const prefix = error instanceof ConfigError ? "configuration error: " : "";
+  process.stderr.write(JSON.stringify({ level: "fatal", msg: "seed failed", error: `${prefix}${message}` }) + "\n");
   process.exit(1);
 });

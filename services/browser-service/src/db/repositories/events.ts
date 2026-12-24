@@ -1,4 +1,3 @@
-import type pg from "pg";
 import type { Queryable } from "../pool.js";
 import { newEventId } from "../../domain/ids.js";
 import type { DeliveryStatus, OutboundEventRecord } from "../../domain/types.js";

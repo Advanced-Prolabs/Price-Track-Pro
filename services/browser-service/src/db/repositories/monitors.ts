@@ -1,4 +1,3 @@
-import type pg from "pg";
 import type { Queryable } from "../pool.js";
 import { newMonitorId } from "../../domain/ids.js";
 import type { ExtractionConfig, MonitorRecord, MonitorStatus } from "../../domain/types.js";

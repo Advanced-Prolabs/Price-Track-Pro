@@ -41,8 +41,14 @@ export class HostPolicyCache {
     this.ttlMs = ttlMs;
   }
 
-  /** Static + DNS check for one URL. Never throws. */
-  async check(rawUrl: string, options: { mainFrame: boolean }): Promise<RequestDecision> {
+  /**
+   * Static + DNS check for one URL. Never throws.
+   *
+   * `mainFrame` is part of the call contract so callers can distinguish a
+   * document navigation from a subresource in diagnostics; the policy decision
+   * itself is identical for both — every request is checked.
+   */
+  async check(rawUrl: string, _options: { mainFrame: boolean }): Promise<RequestDecision> {
     // data:, blob:, about: are page-local and never leave the browser.
     if (/^(data|blob|about|javascript):/i.test(rawUrl)) return { allowed: true };
 

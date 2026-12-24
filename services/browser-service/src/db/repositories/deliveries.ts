@@ -1,4 +1,3 @@
-import type pg from "pg";
 import type { Queryable } from "../pool.js";
 
 export type DeliveryRowStatus = "pending" | "delivered" | "failed" | "dead_letter";

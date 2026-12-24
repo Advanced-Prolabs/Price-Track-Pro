@@ -39,14 +39,6 @@ export interface ExtractionInput {
   productNameHint?: string | null;
 }
 
-interface CandidateSet {
-  candidates: PriceCandidate[];
-  availability: string | null;
-  productName: string | null;
-  rrp: number | null;
-  sources: string[];
-}
-
 function normaliseCandidates(candidates: PriceCandidate[], monitorCurrency: string): PriceCandidate[] {
   return candidates
     .filter((candidate) => Number.isFinite(candidate.amount) && candidate.amount > 0)

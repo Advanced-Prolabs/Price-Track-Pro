@@ -1,4 +1,3 @@
-import type pg from "pg";
 import type { Queryable } from "../pool.js";
 import { newExecutionId } from "../../domain/ids.js";
 import type { ExecutionRecord, ExecutionStatus, ExecutionTrigger, PriceCandidate } from "../../domain/types.js";

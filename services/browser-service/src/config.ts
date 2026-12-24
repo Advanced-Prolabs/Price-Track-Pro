@@ -1,4 +1,8 @@
 import { z } from "zod";
+import { ConfigError } from "./config-error.js";
+import { parseDatabaseUrl } from "./database-config.js";
+
+export { ConfigError };
 
 /**
  * Runtime configuration. Everything is environment driven so the service can run
@@ -189,13 +193,6 @@ export interface AppConfig {
   retentionDays: number;
 }
 
-export class ConfigError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "ConfigError";
-  }
-}
-
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const parsed = Schema.safeParse(env);
   if (!parsed.success) {
@@ -219,7 +216,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     logLevel: v.LOG_LEVEL,
     port: v.PORT,
     host: v.HOST,
-    database: { url: v.DATABASE_URL, poolMax: v.DATABASE_POOL_MAX, ssl: v.DATABASE_SSL },
+    database: {
+      url: parseDatabaseUrl(v.DATABASE_URL),
+      poolMax: v.DATABASE_POOL_MAX,
+      ssl: v.DATABASE_SSL,
+    },
     apiKeys,
     webhook: {
       signingSecret: v.WEBHOOK_SIGNING_SECRET,

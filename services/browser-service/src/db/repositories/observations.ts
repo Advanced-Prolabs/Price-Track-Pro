@@ -1,4 +1,3 @@
-import type pg from "pg";
 import type { Queryable } from "../pool.js";
 import type { PriceCandidate } from "../../domain/types.js";
 

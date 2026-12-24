@@ -40,10 +40,6 @@ function isProductType(types: string[]): boolean {
   );
 }
 
-function isOfferType(types: string[]): boolean {
-  return types.some((type) => type.endsWith("Offer") || type === "AggregateOffer");
-}
-
 function availabilityFrom(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const raw = value.replace(/^https?:\/\/schema\.org\//, "");
@@ -235,44 +231,37 @@ export function extractFromJsonLd(
   let availability: string | null = null;
   let rrp: number | null = null;
 
-  // Prefer the element tagged as the main product; a page can describe related
-  // products too.
-  const mainProductIds = new Set<string>();
-  const productOffers = new Map<string, JsonObject[]>();
+  // Collect every Product node on the page. A page can describe related
+  // products too; each one contributes candidates and selection decides.
   const productNodes: JsonObject[] = [];
+  const seenIds = new Set<string>();
 
   for (const block of blocks) {
     const graph = block["@graph"];
     const roots = asArray(graph).length > 0 ? asArray(graph) : [block];
     walk(roots, (node) => {
       const types = typesOf(node);
-      if (isProductType(types)) {
-        productNodes.push(node);
-        const id = typeof node["@id"] === "string" ? node["@id"] : "";
-        if (id) productNodes.push({ ...node, __id: id } as JsonObject);
+      if (!isProductType(types)) return;
+      // The same product can appear twice (once inside @graph, once as a
+      // reference with only @id). Keep the richer node.
+      const id = typeof node["@id"] === "string" ? node["@id"] : "";
+      if (id) {
+        if (seenIds.has(id)) return;
+        seenIds.add(id);
       }
+      productNodes.push(node);
     });
   }
 
-  // Pick the product node: prefer one with an offer, then one with a name.
+  // First pass: take the product name and availability from the first node.
   for (const node of productNodes) {
     const name = typeof node["name"] === "string" ? node["name"].trim() : null;
-    const offers = asArray(node["offers"]).filter(isObject);
-    const hasOffer = offers.length > 0;
     if (name && productName === null) productName = name;
-    if (hasOffer) {
-      for (const offer of offers) {
-        const offerTypes = typesOf(offer);
-        // Skip offers that belong to a different product.
-        productOffers.set(name ?? "__anon__", [...(productOffers.get(name ?? "__anon__") ?? []), offer]);
-        if (isOfferType(offerTypes) === false && offer["price"] === undefined) continue;
-      }
-    }
     const nodeAvailability = availabilityFrom(node["availability"]);
     if (nodeAvailability && availability === null) availability = nodeAvailability;
   }
 
-  // Flatten: every product node contributes its offers.
+  // Second pass: every product node contributes its offers as candidates.
   for (const node of productNodes) {
     const name = typeof node["name"] === "string" ? node["name"].trim() : null;
     const offers = asArray(node["offers"]).filter(isObject);
