@@ -17,7 +17,7 @@ import type {
   MonitorRecord,
 } from "../domain/types.js";
 import { isErrorCode, isTransient } from "../domain/types.js";
-import { backoffDelayMs, shouldRetry } from "../domain/backoff.js";
+import { computeRetryDelayMs, shouldRetry } from "../domain/backoff.js";
 import { newEventId } from "../domain/ids.js";
 import { extractPrice } from "../extraction/index.js";
 import { resolveAdapter } from "../retailers/adapter.js";
@@ -343,6 +343,7 @@ export class Executor {
           httpStatus: page.httpStatus,
           sourceUrl: page.finalUrl,
           strategy: usedFallback ? (diagnostics.strategy as string) : "direct",
+          retryAfterMs: page.retryAfterMs ?? null,
           diagnostics,
         };
       }
@@ -620,11 +621,17 @@ export class Executor {
     if (monitor.interventionRequired || needsIntervention(code)) return;
     if (!shouldRetry(attempt, this.deps.config.execution.retryMaxAttempts, isTransient(code))) return;
 
-    const delayMs = backoffDelayMs(
-      attempt + 1,
-      this.deps.config.execution.retryBaseDelaySeconds,
-      this.deps.config.execution.retryMaxDelaySeconds,
-    );
+    // Retry-After from the retailer wins when it asks for a longer wait than
+    // the deterministic backoff; otherwise bounded exponential backoff with
+    // additive jitter. Jitter is positive-only, so randomness can never make a
+    // retry earlier than the backoff and cannot create a retry storm.
+    const { delayMs, source } = computeRetryDelayMs({
+      attempt: attempt + 1,
+      baseDelaySeconds: this.deps.config.execution.retryBaseDelaySeconds,
+      maxDelaySeconds: this.deps.config.execution.retryMaxDelaySeconds,
+      retryAfterMs: outcome.retryAfterMs ?? null,
+      jitterRatio: this.deps.config.execution.retryJitterRatio,
+    });
     const now = this.now();
     await this.deps.executions.createOrReuseQueued({
       monitorId: monitor.id,
@@ -633,5 +640,9 @@ export class Executor {
       availableAt: new Date(now.getTime() + delayMs),
       attempt: attempt + 1,
     });
+    this.deps.logger.debug(
+      { monitorId: monitor.id, attempt: attempt + 1, delayMs, source },
+      "retry scheduled",
+    );
   }
 }

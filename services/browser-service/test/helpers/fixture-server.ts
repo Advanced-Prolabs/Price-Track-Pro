@@ -54,7 +54,7 @@ export interface FixtureServer {
   close(): Promise<void>;
 }
 
-const PAGES: Record<string, { status: number; body: string; contentType?: string }> = {
+const PAGES: Record<string, { status: number; body: string; contentType?: string; headers?: Record<string, string> }> = {
   "/product/json-ld": { status: 200, body: JSON_LD_PRODUCT_PAGE },
   "/product/rrp-sale": { status: 200, body: RRP_AND_SALE_PAGE },
   "/product/ambiguous": { status: 200, body: AMBIGUOUS_PRICES_PAGE },
@@ -66,8 +66,33 @@ const PAGES: Record<string, { status: number; body: string; contentType?: string
   "/product/empty": { status: 200, body: EMPTY_SHELL_PAGE },
   "/product/captcha": { status: 200, body: CAPTCHA_PAGE },
   "/product/access-denied": { status: 403, body: ACCESS_DENIED_PAGE },
+  // A login wall (HTTP 401): the store is asking for credentials, not refusing access.
+  "/product/auth-required": {
+    status: 401,
+    body:
+      '<!doctype html><html><head><title>Sign in</title></head><body>' +
+      '<h1>Please sign in to continue</h1>' +
+      '<form action="/login" method="post"><input name="email" type="email">' +
+      '<input name="password" type="password"><button>Sign in</button></form>' +
+      '</body></html>',
+  },
+  // A hard 403 that also carries a login form: 403 must still classify as access_denied.
+  "/product/forbidden-with-login": {
+    status: 403,
+    body:
+      '<!doctype html><html><head><title>Forbidden</title></head><body>' +
+      '<h1>Access denied</h1><p>Please sign in to continue.</p>' +
+      '<form action="/login" method="post"><input name="password" type="password"></form>' +
+      '</body></html>',
+  },
   "/product/not-found": { status: 404, body: NOT_FOUND_PAGE },
   "/product/rate-limited": { status: 429, body: RATE_LIMITED_PAGE },
+  // Rate limited, with an explicit Retry-After the executor must honour.
+  "/product/rate-limited-retry-after": {
+    status: 429,
+    body: RATE_LIMITED_PAGE,
+    headers: { "retry-after": "120" },
+  },
   "/product/server-error": { status: 503, body: "<html><body><h1>Service unavailable</h1></body></html>" },
   "/product/out-of-stock": { status: 200, body: OUT_OF_STOCK_PAGE },
   "/product/delivery-only": { status: 200, body: DELIVERY_AND_INSTALLMENT_ONLY_PAGE },
@@ -147,7 +172,10 @@ export async function startFixtureServer(): Promise<FixtureServer> {
     // ---- fixture pages ------------------------------------------------------
     const page = PAGES[path];
     if (page) {
-      res.writeHead(page.status, { "content-type": "text/html; charset=utf-8" });
+      res.writeHead(page.status, {
+        "content-type": "text/html; charset=utf-8",
+        ...(page.headers ?? {}),
+      });
       res.end(page.body);
       return;
     }

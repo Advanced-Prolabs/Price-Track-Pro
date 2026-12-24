@@ -51,6 +51,8 @@ export function testConfig(options: TestEnvOptions = {}): AppConfig {
     WEBHOOK_SIGNING_SECRET: TEST_WEBHOOK_SECRET,
     WEBHOOK_DELIVERY_ENABLED: "false",
     SCHEDULER_TICK_MS: "5000",
+    // Tests drive ticks directly; staggering is opt-in per test that asserts it.
+    SCHEDULER_STAGGER_MS: "0",
     SCHEDULER_ENABLED: "true",
     FIRST_RUN_DELAY_SECONDS: "0",
     MIN_FREQUENCY_SECONDS: "60",

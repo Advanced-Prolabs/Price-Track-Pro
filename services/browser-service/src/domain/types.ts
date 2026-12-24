@@ -210,6 +210,8 @@ export interface ExecutionOutcome {
   errorCode?: ErrorCode;
   errorMessage?: string;
   strategy?: string;
+  /** Retry-After the retailer sent, in milliseconds. Normalised before use. */
+  retryAfterMs?: number | null;
   diagnostics: Record<string, unknown>;
   candidates?: PriceCandidate[];
 }

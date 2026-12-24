@@ -106,6 +106,14 @@ export interface UpdateMonitorInput {
   sessionId?: string | null;
 }
 
+/** A candidate monitor plus the two signals the priority model reads. */
+export interface MonitorWithSignal extends MonitorRecord {
+  /** Most recent successful price observation, or null when never observed. */
+  lastObservedAt: Date | null;
+  /** Health of the bound browser session, or null when no session is bound. */
+  sessionHealth: string | null;
+}
+
 /**
  * Persistence for monitor registrations. The schedule lives in next_run_at, so
  * nothing is held only in memory and a restart loses nothing.
@@ -247,6 +255,79 @@ export class MonitorRepository {
     );
     const row = result.rows[0];
     return row ? mapMonitor(row) : null;
+  }
+
+  /**
+   * Due monitors as priority candidates, WITHOUT taking a lease.
+   *
+   * The scheduler needs to see a window larger than the batch it will enqueue,
+   * otherwise the highest-priority due monitor could be excluded before it is
+   * ever scored. This read takes no lock: it is a snapshot used only to rank
+   * work, and claiming happens afterwards in `claimByIds`, which is where the
+   * mutual exclusion guarantee actually lives.
+   *
+   * The window is bounded by `candidateLimit` so a very large backlog cannot
+   * make one tick unbounded work.
+   */
+  async listDueCandidates(candidateLimit: number, now: Date): Promise<MonitorWithSignal[]> {
+    const result = await this.db.query<MonitorRow & { last_observed_at: Date | null; session_health: string | null }>(
+      `select ${COLUMNS.split(",").map((c) => `m.${c.trim()}`).join(", ")},
+              o.last_observed_at, s.health as session_health
+         from monitor_jobs m
+         left join lateral (
+           select max(observed_at) as last_observed_at
+             from price_observations po
+            where po.monitor_id = m.id
+         ) o on true
+         left join browser_sessions s on s.session_id = m.session_id
+        where m.deleted_at is null
+          and m.status = 'active'
+          and m.enabled
+          and not m.intervention_required
+          and m.next_run_at is not null
+          and m.next_run_at <= $1
+          and (m.lease_owner is null or m.lease_expires_at <= $1)
+        order by m.next_run_at asc
+        limit $2`,
+      [now, candidateLimit],
+    );
+    return result.rows.map((row) => ({
+      ...mapMonitor(row),
+      lastObservedAt: row.last_observed_at ?? null,
+      sessionHealth: row.session_health ?? null,
+    }));
+  }
+
+  /**
+   * Atomically claims a specific set of monitors. The WHERE clause on the lease
+   * is the mutual-exclusion guarantee: if another worker claimed a monitor
+   * between the candidate read and this update, that row simply is not
+   * returned — so a monitor can never be enqueued twice.
+   */
+  async claimByIds(
+    ids: string[],
+    leaseOwner: string,
+    leaseSeconds: number,
+    now: Date,
+  ): Promise<MonitorRecord[]> {
+    if (ids.length === 0) return [];
+    const result = await this.db.query<MonitorRow>(
+      `update monitor_jobs m
+          set lease_owner = $2,
+              lease_expires_at = $4::timestamptz + make_interval(secs => $3),
+              updated_at = now()
+        where m.id = any($1::text[])
+          and m.deleted_at is null
+          and m.status = 'active'
+          and m.enabled
+          and not m.intervention_required
+          and m.next_run_at is not null
+          and m.next_run_at <= $4
+          and m.lease_owner is null
+        returning ${COLUMNS.split(",").map((c) => `m.${c.trim()}`).join(", ")}`,
+      [ids, leaseOwner, leaseSeconds, now],
+    );
+    return result.rows.map(mapMonitor);
   }
 
   /**

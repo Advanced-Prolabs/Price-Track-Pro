@@ -2,6 +2,8 @@ import type { AppConfig } from "../config.js";
 import type { Logger } from "../logger.js";
 import type { MonitorRepository } from "../db/repositories/monitors.js";
 import type { ExecutionRepository } from "../db/repositories/executions.js";
+import { isErrorCode, isTransient } from "../domain/types.js";
+import { orderByPriority, priorityFromMetadata } from "./priority.js";
 
 /**
  * The durable scheduler.
@@ -89,14 +91,69 @@ export class Scheduler {
       result.errors += 1;
     }
 
+    const batchSize = Math.max(1, config.scheduler.batchSize);
+
+    // 1. Candidate window — read without locking.
+    //
+    // The window is deliberately larger than the batch we will enqueue, and
+    // ordered by configured priority then by how long the slot has been due.
+    // Ranking a window instead of the exact batch is what stops the priority
+    // model being defeated by an arbitrary LIMIT: a newly-due high-priority
+    // monitor can be seen and scored even when older, low-priority work exists.
+    const candidateLimit = Math.min(500, Math.max(batchSize, batchSize * 4));
+    let candidates;
+    try {
+      candidates = await this.deps.monitors.listDueCandidates(candidateLimit, now);
+    } catch (error) {
+      this.deps.logger.error({ err: error instanceof Error ? error.message : String(error) }, "scheduler candidate read failed");
+      result.errors += 1;
+      return result;
+    }
+    if (candidates.length === 0) return result;
+
+    // 2. Free execution capacity across all workers, fed into the score.
+    let running = 0;
+    try {
+      running = await this.deps.executions.countRunning();
+    } catch (error) {
+      this.deps.logger.warn({ err: error instanceof Error ? error.message : String(error) }, "could not count running executions");
+    }
+    const availableSlots = Math.max(0, config.execution.maxConcurrent - running);
+
+    // 3. Score deterministically and take the best `batchSize` monitors.
+    const ordered = orderByPriority(
+      candidates.map((candidate) => ({
+        id: candidate.id,
+        priority: priorityFromMetadata(candidate.metadata),
+        frequencySeconds: candidate.frequencySeconds,
+        nextRunAt: candidate.nextRunAt,
+        lastRunAt: candidate.lastRunAt,
+        consecutiveFailures: candidate.consecutiveFailures,
+        lastErrorCode: candidate.lastErrorCode,
+        lastObservedAt: candidate.lastObservedAt,
+        interventionRequired: candidate.interventionRequired,
+        sessionHealth: candidate.sessionHealth,
+        retryEligible: candidate.lastErrorCode && isErrorCode(candidate.lastErrorCode) ? isTransient(candidate.lastErrorCode) : false,
+        availableSlots,
+      })),
+      now,
+    );
+
+    // A monitor held for intervention never becomes eligible, whatever its
+    // score: the filter is on eligibility, not on ranking.
+    const chosenIds = ordered
+      .filter((entry) => !entry.candidate.interventionRequired)
+      .slice(0, batchSize)
+      .map((entry) => entry.candidate.id);
+    const rankOf = new Map(chosenIds.map((id, index) => [id, index]));
+
+    // 4. Atomic claim of exactly the chosen monitors. The lease condition in
+    //    claimByIds is the mutual-exclusion guarantee: a monitor claimed by a
+    //    competing worker between the read and this update is simply not
+    //    returned, so no monitor is ever enqueued twice.
     let claimed;
     try {
-      claimed = await this.deps.monitors.claimDue(
-        config.scheduler.batchSize,
-        workerId,
-        config.scheduler.leaseSeconds,
-        now,
-      );
+      claimed = await this.deps.monitors.claimByIds(chosenIds, workerId, config.scheduler.leaseSeconds, now);
     } catch (error) {
       this.deps.logger.error({ err: error instanceof Error ? error.message : String(error) }, "scheduler claim failed");
       result.errors += 1;
@@ -104,6 +161,16 @@ export class Scheduler {
     }
 
     result.due = claimed.length;
+
+    // 5. Enqueue in priority order, staggering browser starts.
+    //
+    // Staggering is written to the execution's own available_at, which is a
+    // persisted column: a restart cannot lose the offset, the executor's
+    // claimDue will not pick the row up before that time, and because the row
+    // already exists the scheduler cannot enqueue a duplicate in the meantime.
+    // Index 0 starts immediately, so a single due monitor is never delayed.
+    const staggerMs = Math.max(0, Math.floor(config.scheduler.staggerMs));
+    claimed.sort((a, b) => (rankOf.get(a.id) ?? 0) - (rankOf.get(b.id) ?? 0));
 
     for (const monitor of claimed) {
       try {
@@ -114,12 +181,14 @@ export class Scheduler {
           continue;
         }
 
+        const rank = rankOf.get(monitor.id) ?? 0;
+        const availableAt = new Date(now.getTime() + (staggerMs > 0 ? rank * staggerMs : 0));
         const nextRunAt = this.computeNextRun(monitor, now);
         const { created } = await this.deps.executions.createOrReuseQueued({
           monitorId: monitor.id,
           trigger: "scheduled",
           scheduledFor: now,
-          availableAt: now,
+          availableAt,
         });
 
         if (created) result.enqueued += 1;

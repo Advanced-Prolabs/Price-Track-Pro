@@ -42,6 +42,24 @@ const int = (fallback: number, min: number, max: number) =>
       return parsed;
     });
 
+const float = (fallback: number, min: number, max: number) =>
+  z
+    .string()
+    .optional()
+    .transform((value, ctx) => {
+      if (value === undefined || value.trim() === "") return fallback;
+      const parsed = Number(value.trim());
+      if (!Number.isFinite(parsed)) {
+        ctx.addIssue({ code: "custom", message: `expected a number, received "${value}"` });
+        return z.NEVER;
+      }
+      if (parsed < min || parsed > max) {
+        ctx.addIssue({ code: "custom", message: `expected ${min}..${max}, received ${parsed}` });
+        return z.NEVER;
+      }
+      return parsed;
+    });
+
 const Schema = z.object({
   NODE_ENV: z.string().default("production"),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
@@ -78,6 +96,8 @@ const Schema = z.object({
   RETRY_MAX_ATTEMPTS: int(3, 1, 20),
   RETRY_BASE_DELAY_SECONDS: int(30, 1, 3600),
   RETRY_MAX_DELAY_SECONDS: int(3600, 10, 86400),
+  /** Fraction (0..1) of the computed backoff added as positive jitter. 0 disables jitter. */
+  RETRY_JITTER_RATIO: float(0.2, 0, 1),
 
   /** Browser engine. */
   BROWSER_HEADLESS: bool(true),
@@ -188,6 +208,7 @@ export interface AppConfig {
     retryMaxAttempts: number;
     retryBaseDelaySeconds: number;
     retryMaxDelaySeconds: number;
+    retryJitterRatio: number;
   };
   browser: {
     headless: boolean;
@@ -292,6 +313,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       retryMaxAttempts: v.RETRY_MAX_ATTEMPTS,
       retryBaseDelaySeconds: v.RETRY_BASE_DELAY_SECONDS,
       retryMaxDelaySeconds: v.RETRY_MAX_DELAY_SECONDS,
+      retryJitterRatio: v.RETRY_JITTER_RATIO,
     },
     browser: {
       headless: v.BROWSER_HEADLESS,

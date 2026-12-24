@@ -120,6 +120,11 @@ export function detectCaptcha(html: string, bodyText: string): { detected: boole
  */
 export function detectAuthRequired(httpStatus: number | null, html: string, bodyText: string): boolean {
   if (httpStatus === 401) return true;
+  // HTTP 403 is a hard block: the store refuses automated access outright.
+  // Even when the block page carries a login form or "please sign in" text,
+  // that is an access denial, not a request for credentials — a human signing
+  // in would not lift it. 403 must stay ACCESS_RESTRICTED.
+  if (httpStatus === 403) return false;
   if (AUTH_REQUIRED_TEXT.some((pattern) => pattern.test(bodyText))) return true;
   // A small page carrying a password form with no product content is a login wall.
   if (html.length < 6000 && AUTH_REQUIRED_MARKUP.test(html) && bodyText.trim().length < 400) return true;
