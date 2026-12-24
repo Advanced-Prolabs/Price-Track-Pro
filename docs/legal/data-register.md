@@ -25,6 +25,7 @@ Draft for legal review. This describes what the code does at commit `195f778`. U
 | Prices captured in the past | `product_listings` with an `owner_id`, and their `price_observations` and `price_history_aggregates` | Account deleted, or a daily job once the product is removed and 90 days have passed since the last capture | Visible to that customer, and to staff with `operations.read` |
 | Security events | `security_events` | 24 months | None |
 | Use counters, which can include a mobile number | `private.rate_limits` | Daily job, 2 days | None |
+| Messages from outside price suppliers (links and prices, nothing about a customer) | `supplier_events` | Daily job, 90 days | None |
 | Failed-page diagnostics (mostly not personal) | `extraction_diagnostics` | Daily job, 30 days | None |
 
 Shared price records (`products`, `product_listings`, `price_observations`, `price_history_aggregates`) hold no customer number, except for prices captured in the past, which belong to one customer. The shared ones stay after an account is deleted. `capture_profiles` and the tables beside it still hold how a store's pages are built, with no personal information. Nothing uses or deletes them.

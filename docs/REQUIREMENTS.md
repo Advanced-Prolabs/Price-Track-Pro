@@ -54,7 +54,7 @@ Second round, with the rebuilt reader (`pnpm measure:store`), one page about eve
 | Bing Lee | Refused: a DataDome CAPTCHA |
 | JB Hi-Fi | Not visited. Its rules require signed requests |
 
-Harvey Norman and Bing Lee are set to restricted. Asking them for permission or a product feed is the way to add them. No other store has been tried.
+Harvey Norman and Bing Lee are set to restricted. Asking them for permission or a product feed is the way to add them. No other store has been tried. An outside supplier with a right to the prices can also send them: see "An outside price supplier sends" in `docs/ARCHITECTURE.md`.
 
 First round:
 
