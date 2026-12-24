@@ -6,11 +6,13 @@ import {
   AGGREGATE_OFFER_PAGE,
   AMBIGUOUS_PRICES_PAGE,
   AU_DOLLAR_FORMATS_PAGE,
+  BLOCKED_SUBRESOURCE_PAGE,
   CAPTCHA_PAGE,
   DELIVERY_AND_INSTALLMENT_ONLY_PAGE,
   DUPLICATED_JSON_LD_PAGE,
   EMPTY_SHELL_PAGE,
   JSON_LD_PRODUCT_PAGE,
+  JS_RENDER_TIMEOUT_PAGE,
   JS_RENDERED_PAGE,
   MALFORMED_JSON_LD_PAGE,
   MICRODATA_PAGE,
@@ -75,6 +77,8 @@ const PAGES: Record<string, { status: number; body: string; contentType?: string
   "/product/au-dollars": { status: 200, body: AU_DOLLAR_FORMATS_PAGE },
   "/product/us-dollars": { status: 200, body: US_DOLLAR_FORMAT_PAGE },
   "/product/duplicated-json-ld": { status: 200, body: DUPLICATED_JSON_LD_PAGE },
+  "/product/js-render-timeout": { status: 200, body: JS_RENDER_TIMEOUT_PAGE },
+  "/product/blocked-subresource": { status: 200, body: BLOCKED_SUBRESOURCE_PAGE },
 };
 
 export async function startFixtureServer(): Promise<FixtureServer> {

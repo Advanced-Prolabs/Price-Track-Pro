@@ -333,6 +333,53 @@ export const US_DOLLAR_FORMAT_PAGE = `<!doctype html>
 </html>`;
 
 /**
+ * A product page whose price widget hydrates far too late to be observed. The
+ * engine must time out waiting for the configured selector and report that no
+ * price was found — never invent one and never report a success.
+ */
+export const JS_RENDER_TIMEOUT_PAGE = `<!doctype html>
+<html lang="en-AU">
+<head><title>Hydrating product — David Jones</title></head>
+<body>
+  <main>
+    <h1>Breville Barista Express</h1>
+    <p class="description">This product page renders its price after the catalogue service responds.</p>
+    <div id="price-container" data-price-state="pending"></div>
+    <span class="availability" id="stock"></span>
+  </main>
+  <script>
+    // The catalogue call never resolves in this fixture: the widget renders ten
+    // minutes after load, long after the navigation budget has expired.
+    setTimeout(function () {
+      var el = document.createElement('div');
+      el.className = 'product-price';
+      el.textContent = '$899.00';
+      document.getElementById('price-container').appendChild(el);
+      document.getElementById('stock').textContent = 'In stock';
+    }, 600000);
+  </script>
+</body>
+</html>`;
+
+/**
+ * A readable product page that also pulls a subresource from a prohibited
+ * destination. The page itself must still be extracted, and the refused
+ * subresource must be recorded instead of being fetched.
+ */
+export const BLOCKED_SUBRESOURCE_PAGE = `<!doctype html>
+<html lang="en-AU">
+<head><title>Product with remote asset — Officeworks</title></head>
+<body>
+  <main>
+    <h1>Fellow Stagg EKG Kettle</h1>
+    <div class="product-price" data-testid="product-price">$249.00</div>
+    <div class="stock-status">In stock</div>
+    <img class="promo-asset" src="http://169.254.169.254/latest/meta-data/iam/security-credentials/" alt="promo" />
+  </main>
+</body>
+</html>`;
+
+/**
  * A page with two JSON-LD blocks describing the same product. Retailers often
  * emit a Product block and a separate Organization block; a duplicated product
  * must still produce a single, unambiguous price.

@@ -19,6 +19,9 @@ let fixtures: FixtureServer;
 beforeAll(async () => {
   harness = await createHarness();
   fixtures = await startFixtureServer();
+  // Start from an empty database so a previous run (or another suite) cannot
+  // leave a due monitor behind and change what the scheduler enqueues.
+  await truncateAll(harness.pool);
 });
 
 afterEach(async () => {
