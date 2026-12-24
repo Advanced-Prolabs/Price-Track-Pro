@@ -11,7 +11,9 @@ import { AuditRepository } from "./db/repositories/audit.js";
 import { ProfileRepository } from "./db/repositories/profiles.js";
 import { MetricsRepository } from "./db/repositories/metrics.js";
 import { InstanceRepository } from "./db/repositories/instances.js";
+import { SessionRepository } from "./db/repositories/sessions.js";
 import { BrowserEngine } from "./browser/navigator.js";
+import { SessionManager } from "./sessions/manager.js";
 import { ConcurrencyGate } from "./scheduler/gate.js";
 import { Executor } from "./scheduler/executor.js";
 import { Scheduler, SchedulerLoop } from "./scheduler/scheduler.js";
@@ -89,6 +91,7 @@ async function bootstrap(): Promise<void> {
   const profiles = new ProfileRepository(pool);
   const metrics = new MetricsRepository(pool);
   const instances = new InstanceRepository(pool);
+  const sessions = new SessionRepository(pool);
 
   // ---- 3. recovery sweep -------------------------------------------------------
   const startedAt = new Date();
@@ -138,6 +141,16 @@ async function bootstrap(): Promise<void> {
     config.execution.perDomainMinSpacingMs,
   );
 
+  // Retailer sessions: one persistent profile per owner and retailer. The
+  // manager coordinates the profile directories with the encrypted snapshot
+  // store the browser engine already owns.
+  const sessionManager = new SessionManager({
+    config,
+    logger,
+    sessions,
+    browser,
+  });
+
   const executor = new Executor({
     pool,
     config,
@@ -175,6 +188,8 @@ async function bootstrap(): Promise<void> {
     instances,
     notifier,
     runtime,
+    sessions,
+    sessionManager,
   });
 
   await app.listen({ port: config.port, host: config.host });
@@ -199,6 +214,22 @@ async function bootstrap(): Promise<void> {
   executorLoop.start();
   if (config.webhook.deliveryEnabled) notifierLoop.start();
 
+  // Session lifecycle sweep: expiry, queued cleanup, retention pruning. Runs
+  // off the request path, so an idle service still expires and tidies up.
+  const sessionSweepTimer = setInterval(() => {
+    void sessionManager
+      .sweep()
+      .then((result) => {
+        if (result.expired > 0 || result.cleaned > 0 || result.retired > 0) {
+          logger.info(result, "browser session sweep complete");
+        }
+      })
+      .catch((error: unknown) => {
+        logger.warn({ err: error instanceof Error ? error.message : String(error) }, "browser session sweep failed");
+      });
+  }, config.sessionSweepMs);
+  sessionSweepTimer.unref?.();
+
   logger.info(
     {
       schedulerEnabled: config.scheduler.enabled,
@@ -220,6 +251,7 @@ async function bootstrap(): Promise<void> {
 
     schedulerLoop.stop();
     notifierLoop.stop();
+    clearInterval(sessionSweepTimer);
     // Let any in-flight execution finish and write its result (bounded).
     await executorLoop.stop(15_000).catch(() => {});
 

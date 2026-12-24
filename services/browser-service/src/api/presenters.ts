@@ -5,6 +5,7 @@ import type {
   PriceCandidate,
 } from "../domain/types.js";
 import type { PriceObservation } from "../db/repositories/observations.js";
+import type { BrowserSession } from "../db/repositories/sessions.js";
 
 /**
  * Response shaping.
@@ -66,6 +67,37 @@ export function presentMonitorSummary(monitor: MonitorRecord) {
 }
 
 const numberOrNull = (value: string | null): number | null => (value === null ? null : Number(value));
+
+/**
+ * A browser session, as the API sees it.
+ *
+ * Only bookkeeping leaves the service: ids, the retailer domain, health,
+ * timestamps and *counts* of stored cookies/origins. Cookie values, storage
+ * contents, the encryption key and the profile directory path are never part of
+ * this shape — see docs/SECURITY.md.
+ */
+export function presentSession(session: BrowserSession) {
+  return {
+    sessionId: session.sessionId,
+    retailerDomain: session.retailerDomain,
+    profileId: session.profileId,
+    health: session.health,
+    cookiesAvailable: session.cookiesAvailable,
+    storageAvailable: session.storageAvailable,
+    cookieCount: session.cookieCount,
+    originCount: session.originCount,
+    createdAt: session.createdAt.toISOString(),
+    lastSuccessfulNavigationAt: iso(session.lastSuccessfulNavigationAt),
+    lastUsedAt: iso(session.lastUsedAt),
+    lastErrorCode: session.lastErrorCode,
+    lastErrorMessage: session.lastErrorMessage,
+    expiresAt: iso(session.expiresAt),
+    cleanupState: session.cleanupState,
+    cleanedAt: iso(session.cleanedAt),
+    metadata: session.metadata,
+    updatedAt: session.updatedAt.toISOString(),
+  };
+}
 
 export function presentExecution(execution: ExecutionRecord) {
   return {

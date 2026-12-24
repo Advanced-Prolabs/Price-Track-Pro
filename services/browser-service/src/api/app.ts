@@ -12,18 +12,23 @@ import type { DeliveryRepository } from "../db/repositories/deliveries.js";
 import type { AuditRepository } from "../db/repositories/audit.js";
 import type { MetricsRepository } from "../db/repositories/metrics.js";
 import type { InstanceRepository } from "../db/repositories/instances.js";
+import type { SessionRepository } from "../db/repositories/sessions.js";
+import type { SessionManager } from "../sessions/manager.js";
 import type { RuntimeState } from "../runtime/state.js";
 import { authenticate, extractPresentedKey } from "./auth.js";
 import { TokenBucketLimiter } from "./rate-limit.js";
 import {
   createMonitorSchema,
+  createSessionSchema,
   describeTarget,
   listEventsQuerySchema,
   listHistoryQuerySchema,
   listMonitorsQuerySchema,
+  listSessionsQuerySchema,
   parseOrThrow,
   patchMonitorSchema,
   replayEventSchema,
+  sessionActionSchema,
 } from "./validation.js";
 import {
   presentEvent,
@@ -31,6 +36,7 @@ import {
   presentMonitor,
   presentMonitorSummary,
   presentObservation,
+  presentSession,
 } from "./presenters.js";
 import { assertUrlAllowed, type DnsResolver } from "../security/url-policy.js";
 
@@ -61,6 +67,8 @@ export interface AppDeps {
   instances: InstanceRepository;
   notifier: { replay(eventId: string, callbackUrl: string): Promise<boolean> };
   runtime: RuntimeState;
+  sessions: SessionRepository;
+  sessionManager: SessionManager;
   /** Injectable resolver so tests can exercise the SSRF policy without real DNS. */
   resolver?: DnsResolver;
   now?: () => Date;
@@ -71,7 +79,19 @@ interface AuthContext {
   actor: string;
 }
 
-type AuthedRequest = FastifyRequest & { auth?: AuthContext };
+/**
+ * Per-request audit overrides. A handler that knows the entity it just acted on
+ * (a session it created, for example) sets these so the onResponse hook can
+ * record a meaningful lifecycle event instead of a bare method+path.
+ */
+interface AuditOverride {
+  entityType?: string | null;
+  entityId?: string | null;
+  action?: string;
+  metadata?: Record<string, unknown>;
+}
+
+type AuthedRequest = FastifyRequest & { auth?: AuthContext; audit?: AuditOverride };
 
 function errorBody(code: string, message: string, details?: Record<string, unknown>, requestId?: string) {
   return { error: { code, message, ...(details ? { details } : {}), ...(requestId ? { requestId } : {}) } };
@@ -81,6 +101,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   const { config, logger, pool } = deps;
   const now = deps.now ?? ((): Date => new Date());
   const limiter = new TokenBucketLimiter(config.rateLimit.perMinute, config.rateLimit.burst);
+  // Session creation and renewal open a browser, so they get a tighter bucket of
+  // their own: a normal API call is free to be chatty, a session change is not.
+  const sessionLimiter = new TokenBucketLimiter(config.rateLimit.sessionPerMinute, config.rateLimit.sessionBurst);
   let limitedRequests = 0;
 
   const app = Fastify({
@@ -114,9 +137,13 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
     // Per-key rate limit. Prune occasionally so long-lived processes do not
     // accumulate buckets for retired keys.
-    const decision = limiter.consume(result.fingerprint ?? request.ip);
+    const key = result.fingerprint ?? request.ip;
+    const decision = limiter.consume(key);
     limitedRequests += 1;
-    if (limitedRequests % 500 === 0) limiter.prune();
+    if (limitedRequests % 500 === 0) {
+      limiter.prune();
+      sessionLimiter.prune();
+    }
     if (!decision.allowed) {
       reply.header("retry-after", String(Math.max(1, Math.ceil(decision.retryAfterMs / 1000))));
       throw new ServiceError("RATE_LIMIT_EXCEEDED", "Too many requests", 429, {
@@ -124,6 +151,25 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       });
     }
     reply.header("x-ratelimit-remaining", String(decision.remaining));
+
+    // A session is created or renewed only by an explicit POST; those calls are
+    // additionally bounded so a script cannot churn browser profiles.
+    const isSessionMutation =
+      request.method === "POST" &&
+      (path === "/api/v1/sessions" || /^\/api\/v1\/sessions\/[^/]+\/renew$/.test(path));
+    if (isSessionMutation) {
+      const sessionDecision = sessionLimiter.consume(key);
+      if (!sessionDecision.allowed) {
+        reply.header("retry-after", String(Math.max(1, Math.ceil(sessionDecision.retryAfterMs / 1000))));
+        throw new ServiceError(
+          "RATE_LIMIT_EXCEEDED",
+          "Too many session operations; retry later",
+          429,
+          { retryAfterMs: sessionDecision.retryAfterMs, scope: "session" },
+        );
+      }
+      reply.header("x-session-ratelimit-remaining", String(sessionDecision.remaining));
+    }
   });
 
   // ---- audit trail for state-changing calls ------------------------------------
@@ -134,17 +180,25 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     if (path === "/health") return;
     const auth = (request as AuthedRequest).auth;
     try {
+      const override = (request as AuthedRequest).audit;
+      const inferredEntity = path.includes("/monitors")
+        ? "monitor"
+        : path.includes("/events")
+          ? "event"
+          : path.includes("/sessions")
+            ? "session"
+            : null;
       await deps.audit.record({
         actor: auth?.actor ?? "anonymous",
-        action: `${request.method} ${path}`,
+        action: override?.action ?? `${request.method} ${path}`,
         method: request.method,
         path,
         statusCode: reply.statusCode,
         requestId: request.id,
         remoteIp: request.ip,
-        entityType: path.includes("/monitors") ? "monitor" : path.includes("/events") ? "event" : null,
-        entityId: (request.params as { id?: string } | undefined)?.id ?? null,
-        metadata: { userAgent: request.headers["user-agent"] ?? null },
+        entityType: override?.entityType !== undefined ? override.entityType : inferredEntity,
+        entityId: override?.entityId !== undefined ? override.entityId : ((request.params as { id?: string } | undefined)?.id ?? null),
+        metadata: { userAgent: request.headers["user-agent"] ?? null, ...(override?.metadata ?? {}) },
       });
     } catch (error) {
       logger.warn(
@@ -469,6 +523,191 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       limit: query.limit,
       offset: query.offset,
     });
+  });
+
+  // ---- sessions ----------------------------------------------------------------
+  //
+  // A session is the persistent browser profile for one owner and one retailer.
+  // Every route here is owner-scoped: the owner id comes from the authenticated
+  // API key, never from the request body, so a caller cannot name somebody
+  // else's session. Nothing in a response is cookie material — see
+  // presentSession for the (count-only) shape.
+
+  /** The owner id for this request: the authenticated key's fingerprint. */
+  function ownerOf(request: FastifyRequest): string {
+    const auth = (request as AuthedRequest).auth;
+    if (!auth) throw new ServiceError("UNAUTHORIZED", "A valid API key is required", 401);
+    return auth.actor;
+  }
+
+  /** Loads a session that this owner is allowed to see, or 404. */
+  async function loadSessionForOwner(sessionId: string, ownerId: string) {
+    const session = await deps.sessions.getSessionForOwner(sessionId, ownerId);
+    if (!session) {
+      // Deliberately NOT_FOUND rather than FORBIDDEN: another owner's session
+      // must not be disclosed even by its existence.
+      throw new ServiceError("NOT_FOUND_RESOURCE", `Session ${sessionId} was not found`, 404, { sessionId });
+    }
+    return session;
+  }
+
+  app.get("/api/v1/sessions", async (request, reply) => {
+    const ownerId = ownerOf(request);
+    const query = parseOrThrow(listSessionsQuerySchema, request.query);
+    const sessions = await deps.sessions.listSessions({
+      ownerId,
+      domain: query.domain,
+      health: query.health,
+      includeRetired: query.includeRetired,
+      limit: query.limit,
+      offset: query.offset,
+    });
+    const totals = await deps.sessions.countByHealth(ownerId);
+    reply.status(200).send({
+      items: sessions.map(presentSession),
+      count: sessions.length,
+      limit: query.limit,
+      offset: query.offset,
+      totals,
+    });
+  });
+
+  app.post("/api/v1/sessions", async (request, reply) => {
+    const ownerId = ownerOf(request);
+    const body = parseOrThrow(createSessionSchema, request.body);
+    // The retailer domain is derived from the URL the user asked to visit, and
+    // that URL goes through the same SSRF/destination policy as a monitor: a
+    // session can never be pointed at an internal address.
+    const { url, domain } = await validateMonitorUrl(body.url);
+
+    const result = await deps.sessionManager.createSession({
+      ownerId,
+      domain,
+      startUrl: url,
+      metadata: body.metadata,
+    });
+
+    const override = (request as AuthedRequest).audit;
+    if (override) {
+      override.entityId = result.session.sessionId;
+      override.action = result.created ? "POST /api/v1/sessions (session created)" : "POST /api/v1/sessions (existing session reused)";
+      override.metadata = {
+        sessionId: result.session.sessionId,
+        domain: result.session.retailerDomain,
+        created: result.created,
+        health: result.session.health,
+      };
+    }
+
+    logger.info(
+      {
+        sessionId: result.session.sessionId,
+        domain: result.session.retailerDomain,
+        created: result.created,
+        health: result.session.health,
+      },
+      "session create requested",
+    );
+
+    // 201 for a new session, 200 when an active session already existed for the
+    // same owner and retailer (the duplicate-creation guard).
+    reply.header("location", `/api/v1/sessions/${result.session.sessionId}`);
+    reply.status(result.created ? 201 : 200).send({
+      ...presentSession(result.session),
+      created: result.created,
+      interaction: result.interaction,
+    });
+  });
+
+  app.get("/api/v1/sessions/:id", async (request, reply) => {
+    const ownerId = ownerOf(request);
+    const { id } = request.params as { id: string };
+    const session = await loadSessionForOwner(id, ownerId);
+    reply.status(200).send(presentSession(session));
+  });
+
+  app.post("/api/v1/sessions/:id/renew", async (request, reply) => {
+    const ownerId = ownerOf(request);
+    const { id } = request.params as { id: string };
+    // The body is optional (a reason is recorded in the audit trail).
+    const body = parseOrThrow(sessionActionSchema, request.body ?? {});
+    await loadSessionForOwner(id, ownerId);
+
+    const result = await deps.sessionManager.renewSession(id, ownerId);
+    if (result.error === "NOT_FOUND_RESOURCE") {
+      throw new ServiceError("NOT_FOUND_RESOURCE", `Session ${id} was not found`, 404, { sessionId: id });
+    }
+    if (result.error === "CONFLICT") {
+      throw new ServiceError("CONFLICT", "A retired session cannot be renewed", 409, { sessionId: id });
+    }
+    if (!result.session) {
+      throw new ServiceError("NOT_FOUND_RESOURCE", `Session ${id} was not found`, 404, { sessionId: id });
+    }
+
+    const override = (request as AuthedRequest).audit;
+    if (override) {
+      override.entityId = id;
+      override.action = "POST /api/v1/sessions/:id/renew";
+      override.metadata = { sessionId: id, reason: body?.reason ?? null, health: result.session.health };
+    }
+
+    logger.info({ sessionId: id, domain: result.session.retailerDomain, health: result.session.health }, "session renewal requested");
+    reply.status(200).send({
+      ...presentSession(result.session),
+      renewed: true,
+      interaction: result.interaction,
+    });
+  });
+
+  app.post("/api/v1/sessions/:id/retire", async (request, reply) => {
+    const ownerId = ownerOf(request);
+    const { id } = request.params as { id: string };
+    const body = parseOrThrow(sessionActionSchema, request.body ?? {});
+    await loadSessionForOwner(id, ownerId);
+
+    const retired = await deps.sessionManager.retireSession(id, ownerId, body?.reason);
+    if (!retired) throw new ServiceError("NOT_FOUND_RESOURCE", `Session ${id} was not found`, 404, { sessionId: id });
+
+    const override = (request as AuthedRequest).audit;
+    if (override) {
+      override.entityId = id;
+      override.action = "POST /api/v1/sessions/:id/retire";
+      override.metadata = { sessionId: id, reason: body?.reason ?? null, cleanupState: retired.cleanupState };
+    }
+
+    logger.info({ sessionId: id, cleanupState: retired.cleanupState }, "session retirement requested");
+    reply.status(200).send({ ...presentSession(retired), retired: true });
+  });
+
+  app.post("/api/v1/sessions/:id/cleanup", async (request, reply) => {
+    const ownerId = ownerOf(request);
+    const { id } = request.params as { id: string };
+    parseOrThrow(sessionActionSchema, request.body ?? {});
+    const session = await loadSessionForOwner(id, ownerId);
+    const alreadyClean = session.cleanupState === "cleaned";
+    if (!alreadyClean && session.health !== "retired" && session.health !== "expired") {
+      // Cleaning a live session's profile would pull the profile out from
+      // under a running monitor, so only retired or expired sessions qualify.
+      throw new ServiceError(
+        "CONFLICT",
+        "Only a retired or expired session can be cleaned up; retire it first",
+        409,
+        { sessionId: id, health: session.health },
+      );
+    }
+
+    const cleaned = await deps.sessionManager.cleanupSession(id, ownerId);
+    if (!cleaned) throw new ServiceError("NOT_FOUND_RESOURCE", `Session ${id} was not found`, 404, { sessionId: id });
+
+    const override = (request as AuthedRequest).audit;
+    if (override) {
+      override.entityId = id;
+      override.action = "POST /api/v1/sessions/:id/cleanup";
+      override.metadata = { sessionId: id, alreadyClean, cleanupState: cleaned.cleanupState };
+    }
+
+    logger.info({ sessionId: id, alreadyClean, cleanupState: cleaned.cleanupState }, "session cleanup requested");
+    reply.status(200).send({ ...presentSession(cleaned), cleaned: true, alreadyClean });
   });
 
   // ---- executions --------------------------------------------------------------

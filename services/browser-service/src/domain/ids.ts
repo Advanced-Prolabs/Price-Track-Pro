@@ -17,3 +17,5 @@ export const newMonitorId = (): string => newId("mon");
 export const newExecutionId = (): string => newId("exec");
 export const newEventId = (): string => newId("evt");
 export const newRequestId = (): string => newId("req");
+export const newSessionId = (): string => newId("ses");
+export const newProfileId = (): string => newId("prof");

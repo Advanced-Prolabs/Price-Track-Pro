@@ -103,6 +103,32 @@ export const replayEventSchema = z
   })
   .strict();
 
+/** Session creation. `url` is the retailer page the user explicitly wants visited. */
+export const createSessionSchema = z
+  .object({
+    url: urlString,
+    metadata: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
+
+export const listSessionsQuerySchema = z.object({
+  domain: z.string().trim().min(1).max(300).optional(),
+  health: z.enum(["new", "healthy", "expired", "needs_interaction", "failed", "retired"]).optional(),
+  includeRetired: z
+    .union([z.boolean(), z.string()])
+    .optional()
+    .transform((value) => value === true || value === "true" || value === "1"),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
+export const sessionActionSchema = z
+  .object({
+    reason: z.string().trim().max(300).optional(),
+  })
+  .strict()
+  .optional();
+
 export type CreateMonitorBody = z.infer<typeof createMonitorSchema>;
 export type PatchMonitorBody = z.infer<typeof patchMonitorSchema>;
 

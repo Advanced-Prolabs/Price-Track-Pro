@@ -86,6 +86,12 @@ export function testConfig(options: TestEnvOptions = {}): AppConfig {
     BLOCKED_CIDRS: "",
     RATE_LIMIT_PER_MINUTE: "6000",
     RATE_LIMIT_BURST: "1000",
+    // Session creation/renewal has its own bucket. Tests create several
+    // sessions per file, so the default is generous; the rate-limit tests
+    // override these with a small value.
+    SESSION_RATE_LIMIT_PER_MINUTE: "600",
+    SESSION_RATE_LIMIT_BURST: "200",
+    SESSION_SWEEP_MS: "3600000",
     AUDIT_LOG_ENABLED: "true",
     RUN_MIGRATIONS_ON_START: "true",
     ...options.env,

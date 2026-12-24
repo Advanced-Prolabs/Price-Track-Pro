@@ -140,6 +140,11 @@ const Schema = z.object({
   /** API protection. */
   RATE_LIMIT_PER_MINUTE: int(120, 1, 100000),
   RATE_LIMIT_BURST: int(40, 1, 100000),
+  /** Session creation and renewal are slower and heavier; they get their own bucket. */
+  SESSION_RATE_LIMIT_PER_MINUTE: int(12, 1, 1000),
+  SESSION_RATE_LIMIT_BURST: int(4, 1, 1000),
+  /** How often the session lifecycle sweep runs (expiry, cleanup, retention). */
+  SESSION_SWEEP_MS: int(300000, 60000, 3600000),
   AUDIT_LOG_ENABLED: bool(true),
   RETENTION_DAYS: int(180, 1, 3650),
 });
@@ -221,7 +226,9 @@ export interface AppConfig {
     maxRedirects: number;
     blockedCidrs: string[];
   };
-  rateLimit: { perMinute: number; burst: number };
+  rateLimit: { perMinute: number; burst: number; sessionPerMinute: number; sessionBurst: number };
+  /** How often the session lifecycle sweep runs. */
+  sessionSweepMs: number;
   auditLogEnabled: boolean;
   retentionDays: number;
 }
@@ -325,7 +332,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       maxRedirects: v.MAX_REDIRECTS,
       blockedCidrs: csv(v.BLOCKED_CIDRS),
     },
-    rateLimit: { perMinute: v.RATE_LIMIT_PER_MINUTE, burst: v.RATE_LIMIT_BURST },
+    rateLimit: {
+      perMinute: v.RATE_LIMIT_PER_MINUTE,
+      burst: v.RATE_LIMIT_BURST,
+      sessionPerMinute: v.SESSION_RATE_LIMIT_PER_MINUTE,
+      sessionBurst: v.SESSION_RATE_LIMIT_BURST,
+    },
+    sessionSweepMs: v.SESSION_SWEEP_MS,
     auditLogEnabled: v.AUDIT_LOG_ENABLED,
     retentionDays: v.RETENTION_DAYS,
   };

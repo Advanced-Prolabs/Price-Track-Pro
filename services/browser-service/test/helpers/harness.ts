@@ -13,7 +13,9 @@ import { AuditRepository } from "../../src/db/repositories/audit.js";
 import { ProfileRepository } from "../../src/db/repositories/profiles.js";
 import { MetricsRepository } from "../../src/db/repositories/metrics.js";
 import { InstanceRepository } from "../../src/db/repositories/instances.js";
+import { SessionRepository } from "../../src/db/repositories/sessions.js";
 import { BrowserEngine } from "../../src/browser/navigator.js";
+import { SessionManager } from "../../src/sessions/manager.js";
 import { ConcurrencyGate } from "../../src/scheduler/gate.js";
 import { Executor } from "../../src/scheduler/executor.js";
 import { Scheduler } from "../../src/scheduler/scheduler.js";
@@ -51,6 +53,8 @@ export interface Harness {
   events: EventRepository;
   deliveries: DeliveryRepository;
   profiles: ProfileRepository;
+  sessions: SessionRepository;
+  sessionManager: SessionManager;
   runtime: RuntimeState;
   workerId: string;
   /** A second executor using a different worker id, for concurrency tests. */
@@ -83,6 +87,7 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
   const profiles = new ProfileRepository(pool);
   const metrics = new MetricsRepository(pool);
   const instances = new InstanceRepository(pool);
+  const sessions = new SessionRepository(pool);
   const runtime = new RuntimeState();
 
   const browser = new BrowserEngine(
@@ -111,6 +116,13 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
     config.execution.perDomainMaxConcurrent,
     config.execution.perDomainMinSpacingMs,
   );
+
+  const sessionManager = new SessionManager({
+    config,
+    logger: silentLogger,
+    sessions,
+    browser,
+  });
 
   const executor = new Executor({
     pool,
@@ -151,6 +163,8 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
     instances,
     notifier,
     runtime,
+    sessions,
+    sessionManager,
   });
   await app.ready();
 
@@ -188,6 +202,8 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
     events,
     deliveries,
     profiles,
+    sessions,
+    sessionManager,
     runtime,
     workerId,
     secondExecutor,
