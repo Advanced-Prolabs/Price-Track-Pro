@@ -143,6 +143,12 @@ export function extractAvailability(
 const RRP_CLASS_HINT = /\b(rrp|was|was[-_]?price|old|old[-_]?price|strike|strikethrough|strike[-_]?through|line[-_]?through|linethrough|compare[-_]?at|regular|regular[-_]?price|list[-_]?price|before[-_]?discount)\b/;
 const DISCOUNT_CLASS_HINT = /\b(savings?|discount|you[-_]?save|save)\b/;
 const PROMO_CLASS_HINT = /\b(sale|special|promo|clearance|deal|offer)\b/;
+/**
+ * Class names that state the amount IS the selling price. When the node says so
+ * itself, a neighbouring "Was $X" element cannot override it — on a price
+ * cluster the RRP is a sibling, and its text reads like a label.
+ */
+const CURRENT_PRICE_CLASS_HINT = /\b(now[\s_-]?price|sale[\s_-]?price|final[\s_-]?price|actual[\s_-]?price|current[\s_-]?price|today[\s_-]?price|special[\s_-]?price|our[\s_-]?price|product[\s_-]?price)\b/;
 
 function classHintOf(element: CheerioElement): string {
   // Only the node's own naming is considered — never an ancestor's, because an
@@ -192,6 +198,10 @@ export function candidateIneligibility(
   if (hint.length > 0) {
     if (DISCOUNT_CLASS_HINT.test(hint)) return "discount_amount";
     if (RRP_CLASS_HINT.test(hint)) return "rrp";
+    // The node itself says it is the selling price, so it is eligible: the
+    // preceding sibling is usually the struck-through RRP ("Was $8,499"),
+    // whose text would otherwise read as a disqualifying label.
+    if (CURRENT_PRICE_CLASS_HINT.test(hint)) return null;
     // A class such as ".sale-price" means the amount is a promotional price,
     // which is still a real, usable price — so it is deliberately not
     // disqualified here.
@@ -262,7 +272,20 @@ export function extractFromSelectors(html: string, context: SelectorContext): Se
 const GENERIC_PATTERNS: Array<{ selector: string; method: string; confidence: number }> = [
   { selector: "[itemprop='price']", method: "generic_itemprop_price", confidence: 0.85 },
   { selector: ".price .amount, .amount.price", method: "generic_amount", confidence: 0.68 },
-  { selector: ".product-price, .price--main, .price-current, .current-price", method: "generic_product_price", confidence: 0.7 },
+  {
+    selector: ".product-price, .price--main, .price-current, .current-price",
+    method: "generic_product_price",
+    confidence: 0.7,
+  },
+  // "Was $X / Now $Y" clusters name the selling price ".now-price" or ".sale-price"
+  // while the struck-through RRP is ".was-price". The selling price must still be
+  // found when no other pattern matches, and the RRP class keeps it out of contention.
+  {
+    selector:
+      ".now-price, .sale-price, .final-price, .actual-price, .today-price, .special-price, [data-testid='now-price']",
+    method: "generic_current_price",
+    confidence: 0.68,
+  },
   { selector: "[data-price], [data-product-price]", method: "generic_data_price", confidence: 0.6 },
   { selector: ".woocommerce-Price-amount", method: "generic_woocommerce_price", confidence: 0.72 },
   { selector: ".price", method: "generic_price", confidence: 0.55 },
