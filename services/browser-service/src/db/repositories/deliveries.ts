@@ -1,4 +1,5 @@
 import type pg from "pg";
+import type { Queryable } from "../pool.js";
 
 export type DeliveryRowStatus = "pending" | "delivered" | "failed" | "dead_letter";
 
@@ -87,11 +88,11 @@ export interface ClaimedDelivery {
  * attempt number is always dense and auditable.
  */
 export class DeliveryRepository {
-  constructor(private readonly pool: pg.Pool) {}
+  constructor(private readonly db: Queryable) {}
 
   /** Creates the first delivery attempt for a newly created event. */
   async enqueueForEvent(eventId: string, callbackUrl: string, scheduledAt: Date): Promise<DeliveryRecord | null> {
-    const result = await this.pool.query<DeliveryRow>(
+    const result = await this.db.query<DeliveryRow>(
       `insert into webhook_deliveries (event_id, callback_url, attempt, status, scheduled_at)
        values ($1, $2, 1, 'pending', $3)
        on conflict (event_id, attempt) do nothing
@@ -108,7 +109,7 @@ export class DeliveryRepository {
    * same attempt twice.
    */
   async claimDue(batchSize: number, leaseOwner: string, leaseSeconds: number, now: Date): Promise<ClaimedDelivery[]> {
-    const result = await this.pool.query<DeliveryRow & {
+    const result = await this.db.query<DeliveryRow & {
       e_id: string;
       e_event_type: string;
       e_execution_id: string;
@@ -150,7 +151,7 @@ export class DeliveryRepository {
     id: string,
     details: { responseStatus: number; responseBody: string; durationMs: number; signatureSha256: string },
   ): Promise<void> {
-    await this.pool.query(
+    await this.db.query(
       `update webhook_deliveries
           set status = 'delivered', attempted_at = now(), response_status = $2, response_body = $3,
               duration_ms = $4, signature_sha256 = $5, error_message = null,
@@ -178,7 +179,7 @@ export class DeliveryRepository {
       deadLetter: boolean;
     },
   ): Promise<boolean> {
-    await this.pool.query(
+    await this.db.query(
       `update webhook_deliveries
           set status = $2, attempted_at = now(), response_status = $3, response_body = $4,
               error_message = $5, duration_ms = $6, lease_owner = null, lease_expires_at = null,
@@ -195,7 +196,7 @@ export class DeliveryRepository {
       ],
     );
     if (details.nextAttemptAt === null) return false;
-    const next = await this.pool.query<DeliveryRow>(
+    const next = await this.db.query<DeliveryRow>(
       `insert into webhook_deliveries (event_id, callback_url, attempt, status, scheduled_at)
        values ($1, $2, $3, 'pending', $4)
        on conflict (event_id, attempt) do nothing
@@ -206,7 +207,7 @@ export class DeliveryRepository {
   }
 
   async listForEvent(eventId: string): Promise<DeliveryRecord[]> {
-    const result = await this.pool.query<DeliveryRow>(
+    const result = await this.db.query<DeliveryRow>(
       `select ${COLUMNS} from webhook_deliveries where event_id = $1 order by attempt asc`,
       [eventId],
     );
@@ -215,19 +216,19 @@ export class DeliveryRepository {
 
   /** Replays an event: discards any queued attempt and starts again at attempt 1. */
   async resetForReplay(eventId: string, callbackUrl: string, scheduledAt: Date): Promise<void> {
-    await this.pool.query(
+    await this.db.query(
       `update webhook_deliveries
           set status = 'failed', lease_owner = null, lease_expires_at = null, next_attempt_at = null,
               error_message = coalesce(error_message, 'Superseded by an event replay'), updated_at = now()
         where event_id = $1 and status = 'pending'`,
       [eventId],
     );
-    const maxAttempt = await this.pool.query<{ max: string | null }>(
+    const maxAttempt = await this.db.query<{ max: string | null }>(
       `select max(attempt)::text as max from webhook_deliveries where event_id = $1`,
       [eventId],
     );
     const nextAttempt = Number(maxAttempt.rows[0]?.max ?? "0") + 1;
-    await this.pool.query(
+    await this.db.query(
       `insert into webhook_deliveries (event_id, callback_url, attempt, status, scheduled_at)
        values ($1, $2, $3, 'pending', $4)`,
       [eventId, callbackUrl, nextAttempt, scheduledAt],
@@ -236,7 +237,7 @@ export class DeliveryRepository {
 
   /** Releases attempts whose lease expired (a crashed delivery worker). */
   async releaseExpiredLeases(now: Date, leaseOwner: string): Promise<number> {
-    const result = await this.pool.query(
+    const result = await this.db.query(
       `update webhook_deliveries
           set lease_owner = null, lease_expires_at = null, updated_at = now()
         where status = 'pending' and lease_owner is not null and lease_owner <> $2
@@ -248,7 +249,7 @@ export class DeliveryRepository {
 
   /** Ensures pending events always have a due attempt (crash recovery). */
   async backfillMissingAttempts(now: Date): Promise<number> {
-    const result = await this.pool.query(
+    const result = await this.db.query(
       `insert into webhook_deliveries (event_id, callback_url, attempt, status, scheduled_at)
        select e.id, m.callback_url, 1, 'pending', $1
          from outbound_events e
@@ -262,7 +263,7 @@ export class DeliveryRepository {
   }
 
   async countPending(): Promise<number> {
-    const result = await this.pool.query<{ count: string }>(
+    const result = await this.db.query<{ count: string }>(
       `select count(*)::text as count from webhook_deliveries where status = 'pending'`,
     );
     return Number(result.rows[0]?.count ?? 0);

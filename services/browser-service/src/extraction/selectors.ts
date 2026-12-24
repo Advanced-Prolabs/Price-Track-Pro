@@ -3,6 +3,13 @@ import type { PriceCandidate } from "../domain/types.js";
 import { parseMoney, ineligibleReason, detectCurrency, isPlausiblePrice } from "./money.js";
 
 /**
+ * A DOM node as cheerio hands it to `.each()` callbacks. cheerio's ESM build
+ * does not re-export the node type, so it is described structurally: the only
+ * thing this module reads off a node is its attribute map.
+ */
+type CheerioElement = unknown;
+
+/**
  * Selector-based extraction.
  *
  * Configured selectors are tried first, then generic visible-price patterns.
@@ -125,6 +132,79 @@ export function extractAvailability(
   return null;
 }
 
+/**
+ * Class / id naming that identifies an amount's role.
+ *
+ * Retailers put the role in the class name far more reliably than in the
+ * surrounding text: a "price cluster" holds the RRP, the selling price and a
+ * savings line as siblings, so a parent's text would happily tell you that a
+ * perfectly good selling price is a "Save $300".
+ */
+const RRP_CLASS_HINT = /\b(rrp|was|was[-_]?price|old|old[-_]?price|strike|strikethrough|strike[-_]?through|line[-_]?through|linethrough|compare[-_]?at|regular|regular[-_]?price|list[-_]?price|before[-_]?discount)\b/;
+const DISCOUNT_CLASS_HINT = /\b(savings?|discount|you[-_]?save|save)\b/;
+const PROMO_CLASS_HINT = /\b(sale|special|promo|clearance|deal|offer)\b/;
+
+function classHintOf(element: CheerioElement): string {
+  // Only the node's own naming is considered — never an ancestor's, because an
+  // ancestor such as ".price-cluster" describes the whole cluster.
+  const node = element as unknown as { attribs?: Record<string, string> };
+  const attribs = node.attribs ?? {};
+  return `${attribs.class ?? ""} ${attribs.id ?? ""} ${attribs["data-testid"] ?? ""} ${attribs["data-price-type"] ?? ""}`
+    .toLowerCase()
+    .replace(/[-_]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** The text of the element immediately before this one, if it is short and label-like. */
+function precedingLabel($: cheerio.CheerioAPI, element: CheerioElement): string {
+  let sibling = $(element as never).prev();
+  let guard = 0;
+  while (sibling.length > 0 && guard < 3) {
+    const text = sibling.text().replace(/\s+/g, " ").trim();
+    if (text.length > 0 && text.length <= 60) return text;
+    sibling = sibling.prev();
+    guard += 1;
+  }
+  return "";
+}
+
+/**
+ * Decides whether an amount is disqualified as the current selling price.
+ *
+ * The evidence is taken from the amount's own node, in order of reliability:
+ *   1. the node's own text ("Save $300", "$100 per month")
+ *   2. the node's own class / id / data attributes (".rrp", ".was-price")
+ *   3. the immediately preceding short label ("RRP" / "Was")
+ *
+ * A sibling's or ancestor's text is deliberately not consulted: on a real
+ * price cluster that is how a valid selling price gets discarded.
+ */
+export function candidateIneligibility(
+  $: cheerio.CheerioAPI,
+  element: CheerioElement,
+  ownText: string,
+): string | null {
+  const own = ineligibleReason(ownText);
+  if (own) return own;
+
+  const hint = classHintOf(element);
+  if (hint.length > 0) {
+    if (DISCOUNT_CLASS_HINT.test(hint)) return "discount_amount";
+    if (RRP_CLASS_HINT.test(hint)) return "rrp";
+    // A class such as ".sale-price" means the amount is a promotional price,
+    // which is still a real, usable price — so it is deliberately not
+    // disqualified here.
+  }
+
+  const label = precedingLabel($, element);
+  if (label.length > 0) {
+    const fromLabel = ineligibleReason(label);
+    if (fromLabel) return fromLabel;
+  }
+  return null;
+}
+
 /** Extracts price candidates for configured selectors. */
 export function extractFromSelectors(html: string, context: SelectorContext): SelectorExtraction {
   const { $, excludedCount } = loadClean(html, context.excludeSelectors);
@@ -158,12 +238,9 @@ export function extractFromSelectors(html: string, context: SelectorContext): Se
       const parsed = parseMoney(rawText, context.fallbackCurrency);
       if (!parsed) return;
 
-      // Nearby text carries the context needed to reject RRP, delivery and
-      // instalment amounts.
-      const parentText = node.parent().text().replace(/\s+/g, " ").trim().slice(0, 240);
-      const contextText = `${parentText} ${rawText}`;
-      const ineligible = ineligibleReason(contextText);
+      const ineligible = candidateIneligibility($, element, rawText);
       const eligible = ineligible === null && isPlausiblePrice(parsed.amount, parsed.currency);
+      const hint = classHintOf(element);
 
       candidates.push({
         amount: parsed.amount,
@@ -173,7 +250,7 @@ export function extractFromSelectors(html: string, context: SelectorContext): Se
         confidence: eligible ? baseConfidence - index * 0.06 : 0.15,
         priceType: ineligible === "rrp" || ineligible === "was_price" || ineligible === "list_price" ? "rrp" : "current",
         eligible,
-        reason: ineligible ?? undefined,
+        reason: ineligible ?? (eligible && PROMO_CLASS_HINT.test(hint) ? undefined : undefined),
       });
     });
   }
@@ -205,32 +282,44 @@ export function extractGeneric(html: string, context: { fallbackCurrency: string
   const { $ } = loadClean(html, context.excludeSelectors ?? []);
   const candidates: PriceCandidate[] = [];
 
-  for (const { selector, method, confidence } of GENERIC_PATTERNS) {
+  const collect = (selector: string, method: string, confidence: number, maxNodes = 20): void => {
     const nodes = $(selector);
-    if (nodes.length === 0) continue;
-    nodes.slice(0, 20).each((index, element) => {
+    if (nodes.length === 0) return;
+    nodes.slice(0, maxNodes).each((index, element) => {
       const node = $(element);
       const rawText = node.text().replace(/\s+/g, " ").trim() || node.attr("content") || "";
       if (rawText === "" || rawText.length > 200) return;
       const parsed = parseMoney(rawText, context.fallbackCurrency);
       if (!parsed) return;
 
-      const parentText = node.parent().text().replace(/\s+/g, " ").trim().slice(0, 240);
-      const contextText = `${parentText} ${rawText}`;
-      const ineligible = ineligibleReason(contextText);
+      const ineligible = candidateIneligibility($, element, rawText);
       const eligible = ineligible === null && isPlausiblePrice(parsed.amount, parsed.currency);
 
       candidates.push({
         amount: parsed.amount,
-        currency: parsed.currency ?? detectCurrency(contextText, context.fallbackCurrency),
+        currency: parsed.currency ?? detectCurrency(rawText, context.fallbackCurrency),
         method: `${method}#${index}`,
         raw: rawText.slice(0, 200),
         confidence: eligible ? confidence - index * 0.03 : 0.1,
-        priceType: ineligible === "rrp" || ineligible === "was_price" ? "rrp" : "current",
+        priceType: ineligible === "rrp" || ineligible === "was_price" || ineligible === "list_price" ? "rrp" : "current",
         eligible,
         reason: ineligible ?? undefined,
       });
     });
+  };
+
+  // RRP / strikethrough amounts are collected first, purely as ineligible
+  // context. They never compete for selection, but keeping them makes the
+  // diagnostics show what was rejected and why.
+  collect(
+    ".rrp, .was-price, .old-price, .regular-price, .strike-price, .compare-at-price, del, s, [data-price-type='oldPrice']",
+    "generic_rrp",
+    0.3,
+    5,
+  );
+
+  for (const { selector, method, confidence } of GENERIC_PATTERNS) {
+    collect(selector, method, confidence);
     if (candidates.some((candidate) => candidate.eligible)) break;
   }
 

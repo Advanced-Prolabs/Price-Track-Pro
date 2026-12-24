@@ -1,4 +1,5 @@
 import type pg from "pg";
+import type { Queryable } from "../pool.js";
 
 export interface RetailerProfile {
   id: string;
@@ -28,11 +29,11 @@ export interface ExtractionRule {
  * rows by domain, so adding an Australian retailer requires no engine change.
  */
 export class ProfileRepository {
-  constructor(private readonly pool: pg.Pool) {}
+  constructor(private readonly db: Queryable) {}
 
   async findByDomain(domain: string): Promise<RetailerProfile | null> {
     const normalized = domain.toLowerCase().replace(/^www\./, "");
-    const result = await this.pool.query<{
+    const result = await this.db.query<{
       id: string;
       domain: string;
       retailer_name: string;
@@ -66,7 +67,7 @@ export class ProfileRepository {
     defaultCurrency: string;
     settings: Record<string, unknown>;
   }): Promise<void> {
-    await this.pool.query(
+    await this.db.query(
       `insert into retailer_profiles (id, domain, retailer_name, adapter_key, default_currency, settings)
        values ($1,$2,$3,$4,$5,$6)
        on conflict (domain) do update
@@ -80,7 +81,7 @@ export class ProfileRepository {
   }
 
   async listEnabled(): Promise<RetailerProfile[]> {
-    const result = await this.pool.query<{
+    const result = await this.db.query<{
       id: string;
       domain: string;
       retailer_name: string;
@@ -105,7 +106,7 @@ export class ProfileRepository {
 
   async rulesForDomain(domain: string): Promise<ExtractionRule[]> {
     const normalized = domain.toLowerCase().replace(/^www\./, "");
-    const result = await this.pool.query<{
+    const result = await this.db.query<{
       id: string;
       domain: string;
       rule_name: string;
@@ -149,7 +150,7 @@ export class ProfileRepository {
     currencyHint: string | null;
     priceJsonPaths: string[];
   }): Promise<void> {
-    await this.pool.query(
+    await this.db.query(
       `insert into extraction_rules
          (id, domain, rule_name, priority, price_selectors, availability_selectors, exclude_selectors, currency_hint, price_json_paths)
        values ($1,$2,$3,$4,$5,$6,$7,$8,$9)

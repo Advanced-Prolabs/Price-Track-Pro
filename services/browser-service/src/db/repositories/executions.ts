@@ -1,4 +1,5 @@
 import type pg from "pg";
+import type { Queryable } from "../pool.js";
 import { newExecutionId } from "../../domain/ids.js";
 import type { ExecutionRecord, ExecutionStatus, ExecutionTrigger, PriceCandidate } from "../../domain/types.js";
 
@@ -67,6 +68,8 @@ export interface CreateExecutionInput {
   trigger: ExecutionTrigger;
   scheduledFor: Date;
   availableAt?: Date;
+  /** Retry attempt number; 0 for the first run. */
+  attempt?: number;
 }
 
 export interface FailureDetails {
@@ -96,15 +99,15 @@ export interface SuccessDetails {
  * start a second browser.
  */
 export class ExecutionRepository {
-  constructor(private readonly pool: pg.Pool) {}
+  constructor(private readonly db: Queryable) {}
 
   async createQueued(input: CreateExecutionInput): Promise<ExecutionRecord> {
     const id = newExecutionId();
     const availableAt = input.availableAt ?? input.scheduledFor;
-    const result = await this.pool.query<ExecutionRow>(
-      `insert into monitor_executions (id, monitor_id, trigger, status, scheduled_for, available_at)
-       values ($1, $2, $3, 'queued', $4, $5) returning ${COLUMNS}`,
-      [id, input.monitorId, input.trigger, input.scheduledFor, availableAt],
+    const result = await this.db.query<ExecutionRow>(
+      `insert into monitor_executions (id, monitor_id, trigger, status, scheduled_for, available_at, attempt)
+       values ($1, $2, $3, 'queued', $4, $5, $6) returning ${COLUMNS}`,
+      [id, input.monitorId, input.trigger, input.scheduledFor, availableAt, input.attempt ?? 0],
     );
     return mapExecution(result.rows[0]!);
   }
@@ -131,7 +134,7 @@ export class ExecutionRepository {
   }
 
   async findActive(monitorId: string): Promise<ExecutionRecord | null> {
-    const result = await this.pool.query<ExecutionRow>(
+    const result = await this.db.query<ExecutionRow>(
       `select ${COLUMNS} from monitor_executions
        where monitor_id = $1 and status in ('queued', 'running') order by created_at asc limit 1`,
       [monitorId],
@@ -141,7 +144,7 @@ export class ExecutionRepository {
   }
 
   async findById(id: string): Promise<ExecutionRecord | null> {
-    const result = await this.pool.query<ExecutionRow>(`select ${COLUMNS} from monitor_executions where id = $1`, [id]);
+    const result = await this.db.query<ExecutionRow>(`select ${COLUMNS} from monitor_executions where id = $1`, [id]);
     const row = result.rows[0];
     return row ? mapExecution(row) : null;
   }
@@ -156,7 +159,7 @@ export class ExecutionRepository {
     params.push(options.limit ?? 50);
     const limitIndex = params.length;
     params.push(options.offset ?? 0);
-    const result = await this.pool.query<ExecutionRow>(
+    const result = await this.db.query<ExecutionRow>(
       `select ${COLUMNS} from monitor_executions
        where monitor_id = $1${statusClause} order by created_at desc limit $${limitIndex} offset $${params.length}`,
       params,
@@ -169,7 +172,7 @@ export class ExecutionRepository {
    * several executor replicas can run side by side.
    */
   async claimDue(batchSize: number, leaseOwner: string, leaseSeconds: number, now: Date): Promise<ExecutionRecord[]> {
-    const result = await this.pool.query<ExecutionRow>(
+    const result = await this.db.query<ExecutionRow>(
       `update monitor_executions e
           set status = 'running', started_at = coalesce(e.started_at, $4), updated_at = now(),
               lease_owner = $1, lease_expires_at = $4 + make_interval(secs => $3)
@@ -190,7 +193,7 @@ export class ExecutionRepository {
   async recoverAbandoned(now: Date, leaseOwner: string): Promise<number> {
     // A running execution whose lease expired is returned to the queue only if
     // the monitor is still active; otherwise it is cancelled.
-    const cancelled = await this.pool.query(
+    const cancelled = await this.db.query(
       `update monitor_executions e
           set status = 'cancelled', finished_at = $1, updated_at = now(),
               error_code = 'SHUTDOWN', error_message = 'Execution abandoned by a stopped worker'
@@ -200,7 +203,7 @@ export class ExecutionRepository {
           and not exists (select 1 from monitor_jobs m where m.id = e.monitor_id and m.status = 'active' and m.deleted_at is null)`,
       [now, leaseOwner],
     );
-    const requeued = await this.pool.query(
+    const requeued = await this.db.query(
       `update monitor_executions e
           set status = 'queued', started_at = null, available_at = $1, updated_at = now(),
               lease_owner = null, lease_expires_at = null, attempt = e.attempt + 1
@@ -213,9 +216,23 @@ export class ExecutionRepository {
     return (cancelled.rowCount ?? 0) + (requeued.rowCount ?? 0);
   }
 
+  /** Cancels one execution (used when its monitor paused or was deleted). */
+  async markCancelled(id: string, errorCode: string, errorMessage: string): Promise<ExecutionRecord | null> {
+    const result = await this.db.query<ExecutionRow>(
+      `update monitor_executions
+          set status = 'cancelled', finished_at = now(), updated_at = now(),
+              error_code = $2, error_message = $3, lease_owner = null, lease_expires_at = null
+        where id = $1 and status in ('queued', 'running')
+        returning ${COLUMNS}`,
+      [id, errorCode, errorMessage],
+    );
+    const row = result.rows[0];
+    return row ? mapExecution(row) : null;
+  }
+
   /** Cancels every active execution for a monitor (pause/delete). */
   async cancelActive(monitorId: string, errorCode: string, errorMessage: string): Promise<number> {
-    const result = await this.pool.query(
+    const result = await this.db.query(
       `update monitor_executions set status = 'cancelled', finished_at = now(), updated_at = now(),
          error_code = $2, error_message = $3, lease_owner = null, lease_expires_at = null
        where monitor_id = $1 and status in ('queued', 'running')`,
@@ -225,9 +242,9 @@ export class ExecutionRepository {
   }
 
   async markSuccess(id: string, details: SuccessDetails, startedAt: Date, finishedAt: Date): Promise<ExecutionRecord> {
-    const result = await this.pool.query<ExecutionRow>(
+    const result = await this.db.query<ExecutionRow>(
       `update monitor_executions
-          set status = 'success', finished_at = $2, duration_ms = $3, http_status = $4,
+          set status = 'success', lease_owner = null, lease_expires_at = null, finished_at = $2, duration_ms = $3, http_status = $4,
               price = $5, currency = $6, availability = $7, confidence = $8, extraction_method = $9,
               source_url = $10, strategy = $11, diagnostics = $12, updated_at = now(),
               error_code = null, error_message = null
@@ -257,9 +274,9 @@ export class ExecutionRepository {
     startedAt: Date,
     finishedAt: Date,
   ): Promise<ExecutionRecord> {
-    const result = await this.pool.query<ExecutionRow>(
+    const result = await this.db.query<ExecutionRow>(
       `update monitor_executions
-          set status = 'ambiguous', finished_at = $2, duration_ms = $3, http_status = $4,
+          set status = 'ambiguous', lease_owner = null, lease_expires_at = null, finished_at = $2, duration_ms = $3, http_status = $4,
               currency = $5, source_url = $6, confidence = $7, extraction_method = $8,
               diagnostics = $9, error_code = 'PRICE_AMBIGUOUS',
               error_message = 'Several candidate prices were found and none could be confirmed',
@@ -281,9 +298,9 @@ export class ExecutionRepository {
   }
 
   async markFailed(id: string, details: FailureDetails, startedAt: Date, finishedAt: Date): Promise<ExecutionRecord> {
-    const result = await this.pool.query<ExecutionRow>(
+    const result = await this.db.query<ExecutionRow>(
       `update monitor_executions
-          set status = 'failed', finished_at = $2, duration_ms = $3, http_status = $4,
+          set status = 'failed', lease_owner = null, lease_expires_at = null, finished_at = $2, duration_ms = $3, http_status = $4,
               error_code = $5, error_message = $6, diagnostics = $7, updated_at = now()
         where id = $1 returning ${COLUMNS}`,
       [
@@ -300,14 +317,14 @@ export class ExecutionRepository {
   }
 
   async setObservationId(executionId: string, observationId: string): Promise<void> {
-    await this.pool.query(`update monitor_executions set observation_id = $2, updated_at = now() where id = $1`, [
+    await this.db.query(`update monitor_executions set observation_id = $2, updated_at = now() where id = $1`, [
       executionId,
       observationId,
     ]);
   }
 
   async latestForMonitor(monitorId: string): Promise<ExecutionRecord | null> {
-    const result = await this.pool.query<ExecutionRow>(
+    const result = await this.db.query<ExecutionRow>(
       `select ${COLUMNS} from monitor_executions where monitor_id = $1 order by created_at desc limit 1`,
       [monitorId],
     );

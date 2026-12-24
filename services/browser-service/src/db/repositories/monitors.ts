@@ -1,4 +1,5 @@
 import type pg from "pg";
+import type { Queryable } from "../pool.js";
 import { newMonitorId } from "../../domain/ids.js";
 import type { ExtractionConfig, MonitorRecord, MonitorStatus } from "../../domain/types.js";
 
@@ -94,11 +95,11 @@ export interface UpdateMonitorInput {
  * nothing is held only in memory and a restart loses nothing.
  */
 export class MonitorRepository {
-  constructor(private readonly pool: pg.Pool) {}
+  constructor(private readonly db: Queryable) {}
 
   async create(input: CreateMonitorInput): Promise<MonitorRecord> {
     const id = newMonitorId();
-    const result = await this.pool.query<MonitorRow>(
+    const result = await this.db.query<MonitorRow>(
       `insert into monitor_jobs (
          id, product_id, product_name, url, domain, frequency_seconds, currency, status, enabled,
          callback_url, extraction, metadata, next_run_at
@@ -123,7 +124,7 @@ export class MonitorRepository {
   }
 
   async findById(id: string, options: { includeDeleted?: boolean } = {}): Promise<MonitorRecord | null> {
-    const result = await this.pool.query<MonitorRow>(
+    const result = await this.db.query<MonitorRow>(
       `select ${COLUMNS} from monitor_jobs where id = $1 ${options.includeDeleted ? "" : "and deleted_at is null"}`,
       [id],
     );
@@ -146,7 +147,7 @@ export class MonitorRepository {
     const limitIndex = params.length;
     params.push(options.offset ?? 0);
     const offsetIndex = params.length;
-    const result = await this.pool.query<MonitorRow>(
+    const result = await this.db.query<MonitorRow>(
       `select ${COLUMNS} from monitor_jobs where ${clauses.join(" and ")}
        order by registered_at desc limit $${limitIndex} offset $${offsetIndex}`,
       params,
@@ -155,7 +156,7 @@ export class MonitorRepository {
   }
 
   async countByStatus(): Promise<Record<MonitorStatus, number>> {
-    const result = await this.pool.query<{ status: MonitorStatus; count: string }>(
+    const result = await this.db.query<{ status: MonitorStatus; count: string }>(
       `select status, count(*)::text as count from monitor_jobs where deleted_at is null group by status`,
     );
     const counts: Record<MonitorStatus, number> = { active: 0, paused: 0, deleted: 0 };
@@ -188,7 +189,7 @@ export class MonitorRepository {
     if (sets.length === 0) return this.findById(id);
     params.push(id);
     sets.push("updated_at = now()");
-    const result = await this.pool.query<MonitorRow>(
+    const result = await this.db.query<MonitorRow>(
       `update monitor_jobs set ${sets.join(", ")} where id = $${params.length} and deleted_at is null returning ${COLUMNS}`,
       params,
     );
@@ -197,7 +198,7 @@ export class MonitorRepository {
   }
 
   async pause(id: string): Promise<MonitorRecord | null> {
-    const result = await this.pool.query<MonitorRow>(
+    const result = await this.db.query<MonitorRow>(
       `update monitor_jobs set status = 'paused', paused_at = now(), next_run_at = null,
          lease_owner = null, lease_expires_at = null, updated_at = now()
        where id = $1 and deleted_at is null returning ${COLUMNS}`,
@@ -208,8 +209,8 @@ export class MonitorRepository {
   }
 
   async resume(id: string, nextRunAt: Date): Promise<MonitorRecord | null> {
-    const result = await this.pool.query<MonitorRow>(
-      `update monitor_jobs set status = 'active', paused_at = null, next_run_at = $2, updated_at = now()
+    const result = await this.db.query<MonitorRow>(
+      `update monitor_jobs set status = 'active', enabled = true, paused_at = null, next_run_at = $2, updated_at = now()
        where id = $1 and deleted_at is null returning ${COLUMNS}`,
       [id, nextRunAt],
     );
@@ -219,7 +220,7 @@ export class MonitorRepository {
 
   /** Soft delete: history is kept, the schedule is removed. */
   async softDelete(id: string): Promise<MonitorRecord | null> {
-    const result = await this.pool.query<MonitorRow>(
+    const result = await this.db.query<MonitorRow>(
       `update monitor_jobs set status = 'deleted', deleted_at = now(), next_run_at = null,
          lease_owner = null, lease_expires_at = null, updated_at = now()
        where id = $1 and deleted_at is null returning ${COLUMNS}`,
@@ -234,7 +235,7 @@ export class MonitorRepository {
    * so several replicas can tick at once without both picking up the same job.
    */
   async claimDue(batchSize: number, leaseOwner: string, leaseSeconds: number, now: Date): Promise<MonitorRecord[]> {
-    const result = await this.pool.query<MonitorRow>(
+    const result = await this.db.query<MonitorRow>(
       `update monitor_jobs m
           set lease_owner = $1,
               lease_expires_at = $4 + make_interval(secs => $3),
@@ -267,7 +268,7 @@ export class MonitorRepository {
       consecutiveFailures: number;
     },
   ): Promise<void> {
-    await this.pool.query(
+    await this.db.query(
       `update monitor_jobs
           set next_run_at = $2, last_run_at = now(), last_status = $3, last_error_code = $4,
               consecutive_failures = $5, lease_owner = null, lease_expires_at = null, updated_at = now()
@@ -278,7 +279,7 @@ export class MonitorRepository {
 
   /** Frees a lease without changing the schedule (a failure before running). */
   async releaseLease(id: string): Promise<void> {
-    await this.pool.query(
+    await this.db.query(
       `update monitor_jobs set lease_owner = null, lease_expires_at = null, updated_at = now()
        where id = $1 and lease_owner is not null`,
       [id],
@@ -291,7 +292,7 @@ export class MonitorRepository {
    * schedule instead of waiting for expiry.
    */
   async releaseStaleLeases(leaseOwner: string, now: Date): Promise<number> {
-    const result = await this.pool.query(
+    const result = await this.db.query(
       `update monitor_jobs set lease_owner = null, lease_expires_at = null, updated_at = now()
        where lease_owner is not null
          and lease_owner <> $1
@@ -306,8 +307,35 @@ export class MonitorRepository {
    * (for example a row created by a manual data fix). Called on startup so a
    * recovered database never leaves an active monitor unscheduled.
    */
+  /**
+   * Advances the schedule and releases the scheduling lease, without touching
+   * last_run_at: the execution has been enqueued, not completed.
+   */
+  async advanceSchedule(id: string, nextRunAt: Date): Promise<void> {
+    await this.db.query(
+      `update monitor_jobs
+          set next_run_at = $2, lease_owner = null, lease_expires_at = null, updated_at = now()
+        where id = $1 and deleted_at is null`,
+      [id, nextRunAt],
+    );
+  }
+
+  /** Records the outcome of an execution against the monitor row. */
+  async recordOutcome(
+    id: string,
+    outcome: { lastStatus: string; lastErrorCode: string | null; consecutiveFailures: number; lastRunAt?: Date },
+  ): Promise<void> {
+    await this.db.query(
+      `update monitor_jobs
+          set last_run_at = coalesce($5, now()), last_status = $2, last_error_code = $3,
+              consecutive_failures = $4, updated_at = now()
+        where id = $1 and deleted_at is null`,
+      [id, outcome.lastStatus, outcome.lastErrorCode, outcome.consecutiveFailures, outcome.lastRunAt ?? null],
+    );
+  }
+
   async backfillMissingSchedules(): Promise<number> {
-    const result = await this.pool.query(
+    const result = await this.db.query(
       `update monitor_jobs
           set next_run_at = now() + make_interval(secs => frequency_seconds), updated_at = now()
         where deleted_at is null and status = 'active' and enabled and next_run_at is null`,

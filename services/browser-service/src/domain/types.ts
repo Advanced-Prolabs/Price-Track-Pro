@@ -38,11 +38,22 @@ export const ERROR_CODES = {
   UNSUPPORTED_PAGE: { transient: false, description: "The page is not a product page" },
   CURRENCY_MISMATCH: { transient: false, description: "The page currency does not match the monitor currency" },
 
+  // Monitor lifecycle.
+  MONITOR_PAUSED: { transient: false, description: "The monitor is paused and must not execute" },
+  MONITOR_DELETED: { transient: false, description: "The monitor was deleted and must not execute" },
+
   // Infrastructure.
   BROWSER_UNAVAILABLE: { transient: true, description: "The browser could not be started" },
   INTERNAL_ERROR: { transient: true, description: "An unexpected error occurred" },
   EXECUTION_TIMEOUT: { transient: true, description: "The execution exceeded its time budget" },
   SHUTDOWN: { transient: true, description: "The service stopped during the execution" },
+
+  // API surface.
+  VALIDATION_ERROR: { transient: false, description: "The request failed validation" },
+  UNAUTHORIZED: { transient: false, description: "A valid API key is required" },
+  RATE_LIMIT_EXCEEDED: { transient: true, description: "Too many requests" },
+  NOT_FOUND_RESOURCE: { transient: false, description: "The requested resource does not exist" },
+  CONFLICT: { transient: false, description: "The requested change conflicts with the current state" },
 } as const satisfies Record<string, { transient: boolean; description: string }>;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

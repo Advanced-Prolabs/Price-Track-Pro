@@ -1,4 +1,5 @@
 import type pg from "pg";
+import type { Queryable } from "../pool.js";
 
 export interface AuditEntry {
   actor: string;
@@ -18,10 +19,10 @@ export interface AuditEntry {
  * logged but never break the request they describe.
  */
 export class AuditRepository {
-  constructor(private readonly pool: pg.Pool) {}
+  constructor(private readonly db: Queryable) {}
 
   async record(entry: AuditEntry): Promise<void> {
-    await this.pool.query(
+    await this.db.query(
       `insert into service_audit_logs
          (actor, action, method, path, status_code, request_id, remote_ip, entity_type, entity_id, metadata)
        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
@@ -53,7 +54,7 @@ export class AuditRepository {
     }
     params.push(options.limit ?? 100);
     const where = clauses.length > 0 ? `where ${clauses.join(" and ")}` : "";
-    const result = await this.pool.query<{ actor: string; action: string; method: string | null; path: string | null; status_code: number | null }>(
+    const result = await this.db.query<{ actor: string; action: string; method: string | null; path: string | null; status_code: number | null }>(
       `select actor, action, method, path, status_code from service_audit_logs ${where}
        order by occurred_at desc limit $${params.length}`,
       params,

@@ -1,4 +1,5 @@
 import type pg from "pg";
+import type { Queryable } from "../pool.js";
 import { newEventId } from "../../domain/ids.js";
 import type { DeliveryStatus, OutboundEventRecord } from "../../domain/types.js";
 
@@ -33,6 +34,8 @@ export function mapEvent(row: EventRow): OutboundEventRecord {
 }
 
 export interface CreateEventInput {
+  /** Optional caller-supplied id so the payload can carry it. */
+  id?: string;
   eventType: string;
   executionId: string;
   monitorId: string;
@@ -51,15 +54,15 @@ export const PRICE_RESULT_EVENT_TYPE = "price.monitor.result";
  * and can be retried, replayed or pulled.
  */
 export class EventRepository {
-  constructor(private readonly pool: pg.Pool) {}
+  constructor(private readonly db: Queryable) {}
 
   /**
    * Idempotent: (execution_id, event_type) is unique, so an execution can never
    * produce two events for the same result.
    */
   async createOrGet(input: CreateEventInput): Promise<{ event: OutboundEventRecord; created: boolean }> {
-    const id = newEventId();
-    const inserted = await this.pool.query<EventRow>(
+    const id = input.id ?? newEventId();
+    const inserted = await this.db.query<EventRow>(
       `insert into outbound_events (id, event_type, execution_id, monitor_id, product_id, payload)
        values ($1,$2,$3,$4,$5,$6)
        on conflict (execution_id, event_type) do nothing
@@ -69,7 +72,7 @@ export class EventRepository {
     const row = inserted.rows[0];
     if (row) return { event: mapEvent(row), created: true };
 
-    const existing = await this.pool.query<EventRow>(
+    const existing = await this.db.query<EventRow>(
       `select ${COLUMNS} from outbound_events where execution_id = $1 and event_type = $2`,
       [input.executionId, input.eventType],
     );
@@ -79,13 +82,13 @@ export class EventRepository {
   }
 
   async findById(id: string): Promise<OutboundEventRecord | null> {
-    const result = await this.pool.query<EventRow>(`select ${COLUMNS} from outbound_events where id = $1`, [id]);
+    const result = await this.db.query<EventRow>(`select ${COLUMNS} from outbound_events where id = $1`, [id]);
     const row = result.rows[0];
     return row ? mapEvent(row) : null;
   }
 
   async findByExecution(executionId: string): Promise<OutboundEventRecord[]> {
-    const result = await this.pool.query<EventRow>(
+    const result = await this.db.query<EventRow>(
       `select ${COLUMNS} from outbound_events where execution_id = $1 order by sequence asc`,
       [executionId],
     );
@@ -99,7 +102,7 @@ export class EventRepository {
   async listAfter(options: { after?: string; limit: number; monitorId?: string; deliveryStatus?: DeliveryStatus }): Promise<OutboundEventRecord[]> {
     let afterSequence = "0";
     if (options.after) {
-      const cursor = await this.pool.query<{ sequence: string }>(`select sequence from outbound_events where id = $1`, [
+      const cursor = await this.db.query<{ sequence: string }>(`select sequence from outbound_events where id = $1`, [
         options.after,
       ]);
       if (cursor.rows[0]) afterSequence = cursor.rows[0].sequence;
@@ -116,7 +119,7 @@ export class EventRepository {
       clauses.push(`delivery_status = $${params.length}`);
     }
     params.push(options.limit);
-    const result = await this.pool.query<EventRow>(
+    const result = await this.db.query<EventRow>(
       `select ${COLUMNS} from outbound_events where ${clauses.join(" and ")}
        order by sequence asc limit $${params.length}`,
       params,
@@ -139,7 +142,7 @@ export class EventRepository {
     params.push(options.limit);
     const limitIndex = params.length;
     params.push(options.offset ?? 0);
-    const result = await this.pool.query<EventRow>(
+    const result = await this.db.query<EventRow>(
       `select ${COLUMNS} from outbound_events ${where} order by sequence desc limit $${limitIndex} offset $${params.length}`,
       params,
     );
@@ -147,14 +150,14 @@ export class EventRepository {
   }
 
   async markDelivered(id: string): Promise<void> {
-    await this.pool.query(
+    await this.db.query(
       `update outbound_events set delivery_status = 'delivered', updated_at = now() where id = $1`,
       [id],
     );
   }
 
   async markDeadLetter(id: string): Promise<void> {
-    await this.pool.query(
+    await this.db.query(
       `update outbound_events set delivery_status = 'dead_letter', updated_at = now() where id = $1`,
       [id],
     );
@@ -162,7 +165,7 @@ export class EventRepository {
 
   /** Replay: puts a delivered or dead-lettered event back into the queue. */
   async requeue(id: string): Promise<OutboundEventRecord | null> {
-    const result = await this.pool.query<EventRow>(
+    const result = await this.db.query<EventRow>(
       `update outbound_events set delivery_status = 'pending', updated_at = now() where id = $1 returning ${COLUMNS}`,
       [id],
     );
@@ -171,7 +174,7 @@ export class EventRepository {
   }
 
   async markPendingForExecution(executionId: string): Promise<OutboundEventRecord | null> {
-    const result = await this.pool.query<EventRow>(
+    const result = await this.db.query<EventRow>(
       `update outbound_events set delivery_status = 'pending', updated_at = now()
        where execution_id = $1 returning ${COLUMNS}`,
       [executionId],
@@ -181,7 +184,7 @@ export class EventRepository {
   }
 
   async countByStatus(): Promise<Record<DeliveryStatus, number>> {
-    const result = await this.pool.query<{ delivery_status: DeliveryStatus; count: string }>(
+    const result = await this.db.query<{ delivery_status: DeliveryStatus; count: string }>(
       `select delivery_status, count(*)::text as count from outbound_events group by delivery_status`,
     );
     const counts: Record<DeliveryStatus, number> = { pending: 0, delivered: 0, dead_letter: 0 };
@@ -190,7 +193,7 @@ export class EventRepository {
   }
 
   async latestSequence(): Promise<string> {
-    const result = await this.pool.query<{ max: string | null }>(`select max(sequence)::text as max from outbound_events`);
+    const result = await this.db.query<{ max: string | null }>(`select max(sequence)::text as max from outbound_events`);
     return result.rows[0]?.max ?? "0";
   }
 }

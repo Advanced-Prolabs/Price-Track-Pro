@@ -94,16 +94,40 @@ function normalizeAmount(raw: string): number | null {
   return Math.round(value * 100) / 100;
 }
 
+/**
+ * Multi-character prefixes must be tested before the bare "$", because "A$10"
+ * also contains "$". Ordered longest-first.
+ */
+const MULTI_CHAR_SYMBOLS: Array<[string, string]> = [
+  ["au$", "AUD"],
+  ["a$", "AUD"],
+  ["us$", "USD"],
+  ["nz$", "NZD"],
+  ["ca$", "CAD"],
+  ["c$", "CAD"],
+  ["sg$", "SGD"],
+  ["s$", "SGD"],
+];
+
+const SINGLE_CHAR_SYMBOLS: Array<[string, string]> = [
+  ["$", "AUD"], // Default market is Australia; an explicit code or prefix overrides this.
+  ["£", "GBP"],
+  ["€", "EUR"],
+  ["¥", "JPY"],
+  ["₹", "INR"],
+];
+
 /** Extracts currency from a text fragment, preferring an explicit code or symbol. */
 export function detectCurrency(text: string, fallback?: string | null): string | null {
   const code = CURRENCY_CODE.exec(text);
   if (code?.[1]) return code[1].toUpperCase();
   const lower = text.toLowerCase();
-  for (const [symbol, currency] of Object.entries(CURRENCY_SYMBOLS)) {
-    if (symbol.length === 1) continue;
-    if (lower.includes(symbol.toLowerCase())) return currency;
+  for (const [symbol, currency] of MULTI_CHAR_SYMBOLS) {
+    if (lower.includes(symbol)) return currency;
   }
-  if (text.includes("$")) return "AUD";
+  for (const [symbol, currency] of SINGLE_CHAR_SYMBOLS) {
+    if (lower.includes(symbol)) return currency;
+  }
   return fallback ?? null;
 }
 

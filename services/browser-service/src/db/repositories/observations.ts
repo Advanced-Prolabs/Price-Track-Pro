@@ -1,4 +1,5 @@
 import type pg from "pg";
+import type { Queryable } from "../pool.js";
 import type { PriceCandidate } from "../../domain/types.js";
 
 export interface PriceObservationRow {
@@ -94,10 +95,10 @@ export interface CreateObservationInput {
  * idempotent request can never duplicate a price point.
  */
 export class ObservationRepository {
-  constructor(private readonly pool: pg.Pool) {}
+  constructor(private readonly db: Queryable) {}
 
   async record(input: CreateObservationInput): Promise<{ observation: PriceObservation; created: boolean }> {
-    const inserted = await this.pool.query<PriceObservationRow>(
+    const inserted = await this.db.query<PriceObservationRow>(
       `insert into price_observations (
          monitor_id, execution_id, product_id, price, currency, price_type, rrp, availability,
          confidence, extraction_method, source_url, observed_at, product_title, candidates, raw
@@ -133,7 +134,7 @@ export class ObservationRepository {
   }
 
   async findByExecution(executionId: string): Promise<PriceObservation | null> {
-    const result = await this.pool.query<PriceObservationRow>(
+    const result = await this.db.query<PriceObservationRow>(
       `select ${COLUMNS} from price_observations where execution_id = $1`,
       [executionId],
     );
@@ -158,7 +159,7 @@ export class ObservationRepository {
     params.push(options.limit ?? 100);
     const limitIndex = params.length;
     params.push(options.offset ?? 0);
-    const result = await this.pool.query<PriceObservationRow>(
+    const result = await this.db.query<PriceObservationRow>(
       `select ${COLUMNS} from price_observations where ${clauses.join(" and ")}
        order by observed_at desc limit $${limitIndex} offset $${params.length}`,
       params,
@@ -167,7 +168,7 @@ export class ObservationRepository {
   }
 
   async latestForMonitor(monitorId: string): Promise<PriceObservation | null> {
-    const result = await this.pool.query<PriceObservationRow>(
+    const result = await this.db.query<PriceObservationRow>(
       `select ${COLUMNS} from price_observations where monitor_id = $1 order by observed_at desc limit 1`,
       [monitorId],
     );
@@ -176,7 +177,7 @@ export class ObservationRepository {
   }
 
   async countForMonitor(monitorId: string): Promise<number> {
-    const result = await this.pool.query<{ count: string }>(
+    const result = await this.db.query<{ count: string }>(
       `select count(*)::text as count from price_observations where monitor_id = $1`,
       [monitorId],
     );

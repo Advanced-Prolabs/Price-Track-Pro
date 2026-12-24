@@ -245,21 +245,7 @@ export async function assertUrlAllowed(rawUrl: string, options: UrlCheckOptions)
   }
 
   for (const record of addresses) {
-    if (isBlockedByCidrList(record.address, policy.blockedCidrs)) {
-      throw new ServiceError("BLOCKED_DESTINATION", `${target.hostname} resolves to a blocked address`, 400, {
-        hostname: target.hostname,
-        address: record.address,
-      });
-    }
-    const blocked = isBlockedAddress(record.address);
-    if (blocked) {
-      if (isLocalhostName && policy.allowLocalhost) continue;
-      if (policy.allowPrivate && !ipaddr.parse(record.address).range().includes("loopback") && !ipaddr.parse(record.address).range().includes("uniqueLocal") && !ipaddr.parse(record.address).range().includes("linkLocal")) continue;
-      throw new ServiceError("BLOCKED_DESTINATION", `${target.hostname} resolves to a non-public address`, 400, {
-        hostname: target.hostname,
-        address: record.address,
-      });
-    }
+    assertAddressPolicy(record.address, target.hostname, policy);
   }
 
   return target;
@@ -274,21 +260,36 @@ export function domainOf(url: string): string {
   }
 }
 
-/** Wesbite-level key for per-domain politeness: strips "www." and subdomains beyond two labels. */
+const TWO_PART_SUFFIXES = new Set([
+  "com.au",
+  "net.au",
+  "org.au",
+  "edu.au",
+  "gov.au",
+  "co.nz",
+  "net.nz",
+  "org.nz",
+  "co.uk",
+  "org.uk",
+  "com.sg",
+]);
+
+/**
+ * Website-level key for per-domain politeness: strips "www.", any subdomain,
+ * and keeps the registrable domain. Two-part public suffixes ("com.au",
+ * "co.uk") are preserved so "jbhifi.com.au" does not collapse to "com.au".
+ */
 export function siteKeyOf(hostname: string): string {
-  const host = hostname.toLowerCase().replace(/^www\./, "");
+  const host = hostname.toLowerCase().replace(/^www\./, "").replace(/\.$/, "");
   if (ipaddr.isValid(host)) return host;
-  const parts = host.split(".");
+  const parts = host.split(".").filter((part) => part.length > 0);
   if (parts.length <= 2) return host;
-  // Handle common two-part public suffixes used by Australian retailers.
-  const secondLevel = parts[parts.length - 2] ?? "";
-  const thirdLevel = parts[parts.length - 3] ?? "";
-  const twoPartSuffixes = new Set(["com.au", "net.au", "org.au", "edu.au", "gov.au", "co.nz", "co.uk"]);
-  if (twoPartSuffixes.has(`${parts[parts.length - 1]}`) === false && twoPartSuffixes.has(`${thirdLevel}.${secondLevel}`) === false) {
-    return parts.slice(-2).join(".");
-  }
-  if (twoPartSuffixes.has(`${thirdLevel}.${secondLevel}`)) {
+
+  const lastTwo = parts.slice(-2).join(".");
+  if (TWO_PART_SUFFIXES.has(lastTwo)) {
+    // e.g. shop.jbhifi.com.au -> jbhifi.com.au
     return parts.slice(-3).join(".");
   }
+  // e.g. shop.example.com -> example.com
   return parts.slice(-2).join(".");
 }

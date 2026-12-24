@@ -1,0 +1,211 @@
+/**
+ * HTML fixtures for extraction tests.
+ *
+ * Each fixture is a self-contained product page modelled on the markup shapes
+ * Australian retailers actually publish. They are strings, not files, so tests
+ * can inline variations without a filesystem dependency.
+ */
+
+/** A clean JB Hi-Fi style product page with JSON-LD as the authoritative offer. */
+export const JSON_LD_PRODUCT_PAGE = `<!doctype html>
+<html lang="en-AU">
+<head>
+  <title>Sony WH-1000XM6 Wireless Noise Cancelling Headphones | JB Hi-Fi</title>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    "name": "Sony WH-1000XM6 Wireless Noise Cancelling Headphones",
+    "brand": { "@type": "Brand", "name": "Sony" },
+    "offers": {
+      "@type": "Offer",
+      "price": "549.00",
+      "priceCurrency": "AUD",
+      "availability": "https://schema.org/InStock",
+      "url": "https://www.jbhifi.com.au/products/sony-wh-1000xm6"
+    }
+  }
+  </script>
+</head>
+<body>
+  <header><nav><a href="/">Home</a></nav></header>
+  <main>
+    <h1>Sony WH-1000XM6 Wireless Noise Cancelling Headphones</h1>
+    <div class="product-price" data-testid="product-price">$549</div>
+    <div class="availability">In stock</div>
+  </main>
+</body>
+</html>`;
+
+/** A sale page: RRP struck through, discounted current price, and a save amount. */
+export const RRP_AND_SALE_PAGE = `<!doctype html>
+<html lang="en-AU">
+<head><title>Dyson V15 Detect Absolute — The Good Guys</title></head>
+<body>
+  <main>
+    <h1>Dyson V15 Detect Absolute Cordless Vacuum</h1>
+    <div class="price-cluster">
+      <span class="rrp was">$1,499.00</span>
+      <span class="current-price">$1,199.00</span>
+      <span class="savings">Save $300</span>
+    </div>
+    <p class="delivery">Free delivery on orders over $100</p>
+    <div class="instalments">or $100.00 per month interest free with Afterpay</div>
+    <div class="stock-status">In stock</div>
+  </main>
+</body>
+</html>`;
+
+/**
+ * A page where two different prices are equally credible as the selling price.
+ * The engine must report ambiguity rather than guess.
+ */
+export const AMBIGUOUS_PRICES_PAGE = `<!doctype html>
+<html lang="en-AU">
+<head><title>Ambiguous listing</title></head>
+<body>
+  <main>
+    <h1>Apple iPad Air 11-inch (M3)</h1>
+    <div class="price" data-variant="wifi-128">A$999.00</div>
+    <div class="price" data-variant="wifi-256">A$1,199.00</div>
+  </main>
+</body>
+</html>`;
+
+/** A page that only has selectors the monitor configured — no structured data. */
+export const SELECTOR_ONLY_PAGE = `<!doctype html>
+<html lang="en-AU">
+<head><title>Bunnings product</title></head>
+<body>
+  <main>
+    <h1>Ozito PXC 18V Cordless Drill Kit</h1>
+    <span class="my-price">$129.00</span>
+    <span class="my-stock">In stock</span>
+    <div class="related-products">
+      <div class="product-tile"><span class="my-price">$89.00</span></div>
+    </div>
+  </main>
+</body>
+</html>`;
+
+/** A page with no price anywhere — the classic "shell" before hydration. */
+export const EMPTY_SHELL_PAGE = `<!doctype html>
+<html lang="en-AU">
+<head><title>Loading...</title></head>
+<body><div id="root"></div><noscript>Enable JavaScript</noscript></body>
+</html>`;
+
+/** A CAPTCHA / bot challenge page (reCAPTCHA + challenge text). */
+export const CAPTCHA_PAGE = `<!doctype html>
+<html>
+<head><title>Just a moment...</title></head>
+<body>
+  <div class="g-recaptcha" data-sitekey="test"></div>
+  <p>Please verify you are human to continue.</p>
+  <script src="https://www.google.com/recaptcha/api.js"></script>
+</body>
+</html>`;
+
+/** A hard access-denied page (HTTP 403 body). */
+export const ACCESS_DENIED_PAGE = `<!doctype html>
+<html>
+<head><title>Access Denied</title></head>
+<body>
+  <h1>Access Denied</h1>
+  <p>You don't have permission to access this page. Automated access is not allowed.</p>
+</body>
+</html>`;
+
+/** A not-found page (HTTP 404 body). */
+export const NOT_FOUND_PAGE = `<!doctype html>
+<html>
+<head><title>Page not found</title></head>
+<body><h1>404 — Page not found</h1><p>We couldn't find that page.</p></body>
+</html>`;
+
+/** A rate-limited page (HTTP 429 body). */
+export const RATE_LIMITED_PAGE = `<!doctype html>
+<html>
+<head><title>Too many requests</title></head>
+<body><h1>Too many requests</h1><p>You have made too many requests. Please try again later.</p></body>
+</html>`;
+
+/** An aggregate offer (lowPrice/highPrice) — variant range. */
+export const AGGREGATE_OFFER_PAGE = `<!doctype html>
+<html lang="en-AU">
+<head>
+  <title>Officeworks — Samsung Galaxy Tab</title>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    "name": "Samsung Galaxy Tab S10 FE",
+    "offers": {
+      "@type": "AggregateOffer",
+      "lowPrice": "799.00",
+      "highPrice": "1049.00",
+      "priceCurrency": "AUD",
+      "availability": "https://schema.org/InStock"
+    }
+  }
+  </script>
+</head>
+<body><main><h1>Samsung Galaxy Tab S10 FE</h1></main></body>
+</html>`;
+
+/** A page with microdata only (no JSON-LD). */
+export const MICRODATA_PAGE = `<!doctype html>
+<html lang="en-AU">
+<head><title>Harvey Norman — LG OLED TV</title></head>
+<body>
+  <main itemscope itemtype="https://schema.org/Product">
+    <h1 itemprop="name">LG 65-inch OLED evo C5 TV</h1>
+    <div itemprop="offers" itemscope itemtype="https://schema.org/Offer">
+      <meta itemprop="priceCurrency" content="AUD">
+      <span itemprop="price" content="3299.00">$3,299</span>
+      <link itemprop="availability" href="https://schema.org/InStock">
+    </div>
+  </main>
+</body>
+</html>`;
+
+/** A USD page for currency-mismatch tests. */
+export const USD_PAGE = `<!doctype html>
+<html lang="en-US">
+<head>
+  <title>Amazon US — Kindle</title>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    "name": "Kindle Paperwhite",
+    "offers": { "@type": "Offer", "price": "149.99", "priceCurrency": "USD", "availability": "https://schema.org/InStock" }
+  }
+  </script>
+</head>
+<body><main><h1>Kindle Paperwhite</h1></main></body>
+</html>`;
+
+/** A JS-rendered page: the price is injected after load by the fixture server. */
+export const JS_RENDERED_PAGE = `<!doctype html>
+<html lang="en-AU">
+<head><title>The Iconic — product</title></head>
+<body>
+  <main>
+    <h1>The Iconic — Linen Blazer</h1>
+    <div id="price-container"></div>
+    <span class="availability" id="stock"></span>
+  </main>
+  <script>
+    // Simulates a client-side price widget that renders after hydration.
+    setTimeout(function () {
+      var el = document.createElement('div');
+      el.className = 'product-price';
+      el.setAttribute('data-testid', 'product-price');
+      el.textContent = '$249.95';
+      document.getElementById('price-container').appendChild(el);
+      document.getElementById('stock').textContent = 'In stock';
+    }, 400);
+  </script>
+</body>
+</html>`;

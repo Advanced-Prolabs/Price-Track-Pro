@@ -1,8 +1,6 @@
 import pg from "pg";
 import type { AppConfig } from "../config.js";
 
-export type Queryable = pg.Pool | pg.PoolClient;
-
 export interface DatabaseOptions {
   url: string;
   poolMax: number;
@@ -51,4 +49,13 @@ export async function withTransaction<T>(pool: pg.Pool, fn: (client: pg.PoolClie
   } finally {
     client.release();
   }
+}
+
+
+/** Minimal query surface shared by pg.Pool and pg.PoolClient. */
+export interface Queryable {
+  query<R extends pg.QueryResultRow = pg.QueryResultRow>(
+    text: string,
+    values?: unknown[],
+  ): Promise<pg.QueryResult<R>>;
 }

@@ -57,6 +57,8 @@ const Schema = z.object({
 
   /** Scheduling. */
   SCHEDULER_TICK_MS: int(5000, 100, 600000),
+  RUN_MIGRATIONS_ON_START: bool(true),
+  FIRST_RUN_DELAY_SECONDS: int(15, 0, 3600),
   SCHEDULER_BATCH_SIZE: int(25, 1, 500),
   SCHEDULER_LEASE_SECONDS: int(120, 10, 3600),
   SCHEDULER_ENABLED: bool(true),
@@ -138,8 +140,10 @@ export interface AppConfig {
     pollMs: number;
     deadLetterAfterAttempts: number;
   };
+  migrateOnStart: boolean;
   scheduler: {
     tickMs: number;
+    firstRunDelaySeconds: number;
     batchSize: number;
     leaseSeconds: number;
     enabled: boolean;
@@ -229,8 +233,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       pollMs: v.WEBHOOK_POLL_MS,
       deadLetterAfterAttempts: v.WEBHOOK_DEAD_LETTER_AFTER_ATTEMPTS,
     },
+    migrateOnStart: v.RUN_MIGRATIONS_ON_START,
     scheduler: {
       tickMs: v.SCHEDULER_TICK_MS,
+      firstRunDelaySeconds: v.FIRST_RUN_DELAY_SECONDS,
       batchSize: v.SCHEDULER_BATCH_SIZE,
       leaseSeconds: v.SCHEDULER_LEASE_SECONDS,
       enabled: v.SCHEDULER_ENABLED,
