@@ -217,7 +217,20 @@ export class Executor {
     }
 
     await this.persistFailure(execution, monitor, outcome, startedAt, finishedAt);
-    await this.scheduleRetry(execution, monitor, outcome);
+
+    // A CAPTCHA, a login wall, a refusal or an expired session needs a human.
+    // The monitor is held for intervention and the schedule is cleared, so the
+    // scheduler cannot keep spending capacity on it. No retry is enqueued:
+    // retrying cannot clear a challenge or a login.
+    if (needsIntervention(outcome.errorCode)) {
+      await this.deps.monitors.markInterventionRequired(
+        monitor.id,
+        outcome.errorMessage ?? "Human interaction is required before this monitor can run again",
+      );
+    } else {
+      await this.scheduleRetry(execution, monitor, outcome);
+    }
+
     await this.deps.monitors.recordOutcome(monitor.id, {
       lastStatus: outcome.status,
       lastErrorCode: outcome.errorCode ?? "INTERNAL_ERROR",
@@ -600,6 +613,10 @@ export class Executor {
   ): Promise<void> {
     const code = outcome.errorCode ?? "INTERNAL_ERROR";
     const attempt = execution.attempt;
+    // Retries are suspended while a monitor is held for human intervention:
+    // the session cannot work until it is renewed, so a retry would only burn
+    // capacity on a guaranteed failure.
+    if (monitor.interventionRequired || needsIntervention(code)) return;
     if (!shouldRetry(attempt, this.deps.config.execution.retryMaxAttempts, isTransient(code))) return;
 
     const delayMs = backoffDelayMs(
