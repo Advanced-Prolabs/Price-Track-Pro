@@ -1,0 +1,181 @@
+# Price Track Browser Service — full stack
+#
+# One `docker compose` brings up: PostgreSQL, a one-shot migration runner, and
+# the browser service (API + scheduler + executor + webhook notifier).
+#
+#   cp .env.example .env      # edit API_KEYS / WEBHOOK_SIGNING_SECRET / POSTGRES_PASSWORD
+#   docker compose up -d --build
+#   docker compose ps
+#
+# PostgreSQL is kept on an internal network only (no host port published) and
+# the browser service is the sole published port (8080). An optional `redis`
+# service is documented at the bottom but not required: scheduling state lives
+# in PostgreSQL, so there is no queue broker to lose messages.
+
+name: price-track-browser-service
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-bsvc}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-browser_service}
+      # Deterministic collation and UTC for every session.
+      PGTZ: UTC
+      TZ: UTC
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-bsvc} -d ${POSTGRES_DB:-browser_service}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks:
+      - internal
+    # No published ports: only the browser service can reach the database.
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+        reservations:
+          memory: 128M
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: runtime
+    image: price-track-browser-service:${IMAGE_TAG:-1.0.0}
+    # Runs the TypeScript migration CLI from the compiled dist. Idempotent, so
+    # running it on every `up` is safe and it exits immediately.
+    command: ["node", "dist/cli/migrate.js"]
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      # Migrations only need the database. No API keys and no webhook signing
+      # secret are passed to this container, so a mis-typed secret cannot make
+      # the migration step fail and the credentials are not exposed to a
+      # short-lived process that never serves a request.
+      DATABASE_URL: postgres://${POSTGRES_USER:-bsvc}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-browser_service}
+      DATABASE_POOL_MAX: "2"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    networks:
+      - internal
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+
+  browser-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: runtime
+    image: price-track-browser-service:${IMAGE_TAG:-1.0.0}
+    restart: unless-stopped
+    init: true
+    env_file:
+      - .env
+    environment:
+      # Values that must match the compose network regardless of .env contents.
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "8080"
+      DATABASE_URL: postgres://${POSTGRES_USER:-bsvc}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-browser_service}
+      # Migrations already ran in the `migrate` service; keeping this false makes
+      # startup ordering explicit and avoids two processes racing the advisory lock.
+      RUN_MIGRATIONS_ON_START: "false"
+      # Chromium cannot use its namespace sandbox inside an unprivileged container.
+      BROWSER_SANDBOX: "false"
+      BROWSER_STORAGE_DIR: /tmp/browser-state
+    ports:
+      - "${SERVICE_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 45s
+    volumes:
+      # Scratch space for Chromium profile data; tmpfs keeps it off the disk.
+      - type: tmpfs
+        target: /tmp/browser-state
+        tmpfs:
+          size: 256m
+    # Chromium needs a larger /dev/shm than the 64 MB Docker default.
+    shm_size: "1gb"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 45s
+    networks:
+      - internal
+      - egress
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2G
+        reservations:
+          memory: 512M
+
+networks:
+  # Database traffic: no route to the outside world.
+  internal:
+    internal: true
+  # Retailing traffic: outbound only, via the host's network stack.
+  egress: {}
+
+volumes:
+  postgres-data:
+    driver: local
+
+# ---------------------------------------------------------------------------
+# Optional: Redis / BullMQ
+# ---------------------------------------------------------------------------
+# This implementation deliberately does not require a broker. The durable queue
+# is the PostgreSQL tables (monitor_jobs.next_run_at, monitor_executions,
+# webhook_deliveries) claimed with SELECT ... FOR UPDATE SKIP LOCKED. That gives
+# at-least-once execution with leases and no message loss on restart, which is
+# exactly what BullMQ would provide, without a second state store to back up.
+#
+# If you later want to fan out across many execution workers, add:
+#
+#   redis:
+#     image: redis:7-alpine
+#     restart: unless-stopped
+#     command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+#     volumes:
+#       - redis-data:/data
+#     networks:
+#       - internal
+#
+# and set REDIS_URL in the service environment. Nothing in the current code
+# reads REDIS_URL; it is reserved for that scaling step.

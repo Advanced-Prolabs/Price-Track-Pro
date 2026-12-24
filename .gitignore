@@ -13,3 +13,5 @@ supabase/.branches/
 *.tsbuildinfo
 next-env.d.ts
 .vercel
+services/browser-service/.browser-state/
+services/browser-service/node_modules/

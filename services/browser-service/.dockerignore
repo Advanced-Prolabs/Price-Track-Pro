@@ -1,0 +1,17 @@
+node_modules
+dist
+coverage
+.git
+.gitignore
+*.log
+.env
+.env.*
+!.env.example
+test
+docs
+.browser-state
+Dockerfile
+docker-compose.yml
+README.md
+PRICE_TRACK_INTEGRATION.md
+openapi.yaml

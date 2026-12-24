@@ -67,6 +67,9 @@ SEARCH_GOOGLE_KEY=...
 
 A new store needs its address added in step 3, or it finds nothing.
 
+## Connecting an outside price supplier
+Install the database file first, then the website. In the admin area open Browser intelligence, Price suppliers, and make the connection. Give the address and the key to the supplier by separate private routes: the key is shown once. They run `node scripts/price-feed/price-feed.mjs test`, `practice` and `products`. Set the connection live only after those work. Close stops it at once and for good. A replaced key keeps working for 24 hours. The written reason must be a right to use the prices: a supplier that copies pages from a store that refused us isn't a permitted source.
+
 ## Rolling back
 
 Website: promote the previous deployment in Vercel. Services: roll back in Render. Database: migrations only move forward, so write a new one that undoes the change.
