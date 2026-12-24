@@ -174,7 +174,7 @@ export class ExecutionRepository {
     const result = await this.db.query<ExecutionRow>(
       `update monitor_executions e
           set status = 'running', started_at = coalesce(e.started_at, $4), updated_at = now(),
-              lease_owner = $1, lease_expires_at = $4 + make_interval(secs => $3)
+              lease_owner = $1, lease_expires_at = $4::timestamptz + make_interval(secs => $3)
         where e.id in (
           select id from monitor_executions
            where status = 'queued' and available_at <= $2

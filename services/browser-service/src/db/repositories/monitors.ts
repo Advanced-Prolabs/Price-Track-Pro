@@ -237,7 +237,7 @@ export class MonitorRepository {
     const result = await this.db.query<MonitorRow>(
       `update monitor_jobs m
           set lease_owner = $1,
-              lease_expires_at = $4 + make_interval(secs => $3),
+              lease_expires_at = $4::timestamptz + make_interval(secs => $3),
               updated_at = now()
         where m.id in (
           select id from monitor_jobs

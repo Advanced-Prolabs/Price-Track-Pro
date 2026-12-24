@@ -31,7 +31,9 @@ export function testConfig(options: TestEnvOptions = {}): AppConfig {
   const env: NodeJS.ProcessEnv = {
     NODE_ENV: "test",
     LOG_LEVEL: "silent",
-    PORT: "0",
+    // The config schema accepts 1..65535. Tests that do not bind a socket use
+    // app.inject(); the acceptance suite overrides this with a free port.
+    PORT: "8081",
     HOST: "127.0.0.1",
     DATABASE_URL: TEST_DATABASE_URL,
     DATABASE_POOL_MAX: "6",

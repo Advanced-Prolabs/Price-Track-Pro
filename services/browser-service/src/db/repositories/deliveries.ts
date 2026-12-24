@@ -117,7 +117,7 @@ export class DeliveryRepository {
       e_payload: Record<string, unknown>;
     }>(
       `update webhook_deliveries d
-          set lease_owner = $1, lease_expires_at = $4 + make_interval(secs => $3), updated_at = now()
+          set lease_owner = $1, lease_expires_at = $4::timestamptz + make_interval(secs => $3), updated_at = now()
          from (
            select id from webhook_deliveries
             where status = 'pending'
