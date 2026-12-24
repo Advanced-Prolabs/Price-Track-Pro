@@ -376,21 +376,3 @@ export const DUPLICATED_JSON_LD_PAGE = `<!doctype html>
 </body>
 </html>`;
 
-/**
- * A page whose response never completes. Used to prove the navigation timeout
- * is enforced and reported as a timeout rather than a price.
- */
-export const HANGING_PAGE = `<!doctype html>
-<html lang="en-AU">
-<head><title>Loading forever...</title></head>
-<body>
-  <main>
-    <h1>Slow product</h1>
-    <div id="price-container"></div>
-    <script>
-      // Never resolves: keeps a document request open.
-      window.__hang = new Promise(function () {});
-    </script>
-  </main>
-</body>
-</html>`;

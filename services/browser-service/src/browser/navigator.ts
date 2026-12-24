@@ -221,9 +221,12 @@ export class BrowserEngine {
           timeout: this.options.navigationTimeoutMs,
         });
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        // An aborted first request (blocked destination) surfaces here.
-        if (blocked.length > 0 && /ERR_BLOCKED|blockedbyclient|net::ERR/i.test(message)) {
+        // A policy refusal during navigation surfaces here either as a Chromium
+        // block error or — when the refused hop was a redirect — as a navigation
+        // timeout, because the aborted request never completes. In both cases the
+        // policy decision is the real cause, so it is reported instead of the
+        // generic failure.
+        if (blocked.length > 0) {
           const first = blocked[0]!;
           const code = first.code ?? "BLOCKED_DESTINATION";
           return this.blockedSnapshot(
