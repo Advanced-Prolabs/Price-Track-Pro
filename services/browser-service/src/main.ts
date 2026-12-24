@@ -117,6 +117,17 @@ async function bootstrap(): Promise<void> {
       maxContexts: config.browser.maxContexts,
       sandbox: config.browser.sandbox,
       proxyUrl: config.browser.proxyUrl,
+      // Persistent shopper browser: per-retailer profile directories holding
+      // cookies, localStorage and cache, plus encrypted session snapshots.
+      storageDir: config.browser.storageDir,
+      sessionSecret: config.browser.sessionSecret,
+      persistent: config.browser.persistent,
+      profileMaxCount: config.browser.profileMaxCount,
+      diagnosticsDir: config.browser.diagnosticsDir,
+      screenshotOnFailure: config.browser.screenshotOnFailure,
+      scrollEnabled: config.browser.scrollEnabled,
+      consentHandling: config.browser.consentHandling,
+      priceWaitMs: config.browser.priceWaitMs,
     },
     config.network,
   );

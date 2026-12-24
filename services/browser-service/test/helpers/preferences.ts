@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import os from "node:os";
+import path from "node:path";
 import type { AppConfig } from "../../src/config.js";
 import { loadConfig } from "../../src/config.js";
 import type { NetworkPolicy } from "../../src/security/url-policy.js";
@@ -17,6 +19,14 @@ export const TEST_DATABASE_URL =
 
 export const TEST_API_KEY = "test-api-key-0123456789abcdef";
 export const TEST_WEBHOOK_SECRET = "test-webhook-secret-0123456789";
+
+/**
+ * Persistent browser profiles are written to disk. Tests must never share a
+ * profile directory with another run (a leftover cookie jar would change what
+ * a later test sees), so every test process gets its own temporary root.
+ */
+export const TEST_BROWSER_STORAGE_DIR =
+  process.env.TEST_BROWSER_STORAGE_DIR ?? path.join(os.tmpdir(), `pt-browser-state-${process.pid}`);
 
 export interface TestEnvOptions {
   /** Override individual env vars on top of the defaults. */
@@ -56,6 +66,14 @@ export function testConfig(options: TestEnvOptions = {}): AppConfig {
     BROWSER_WAIT_AFTER_LOAD_MS: "200",
     BROWSER_MAX_CONTEXTS: "2",
     BROWSER_SANDBOX: "false",
+    // Persistent profiles and encrypted session snapshots live in a private
+    // per-process directory so one run cannot see another run's cookie jar.
+    BROWSER_STORAGE_DIR: TEST_BROWSER_STORAGE_DIR,
+    BROWSER_SESSION_SECRET: TEST_WEBHOOK_SECRET,
+    BROWSER_SCREENSHOT_ON_FAILURE: "false",
+    BROWSER_SCROLL_ENABLED: "false",
+    BROWSER_CONSENT_HANDLING: "false",
+    BROWSER_PRICE_WAIT_MS: "4000",
     SEARCH_FALLBACK_ENABLED: "false",
     SEARCH_FALLBACK_MAX_ATTEMPTS: "1",
    // Local fixture servers only.

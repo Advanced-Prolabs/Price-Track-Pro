@@ -66,6 +66,8 @@ const Schema = z.object({
   SCHEDULER_BATCH_SIZE: int(25, 1, 500),
   SCHEDULER_LEASE_SECONDS: int(120, 10, 3600),
   SCHEDULER_ENABLED: bool(true),
+  /** Gap between enqueued monitors that became due together, so a batch is not a burst. */
+  SCHEDULER_STAGGER_MS: int(1500, 0, 600000),
   MIN_FREQUENCY_SECONDS: int(60, 10, 86400),
   DEFAULT_MAX_FREQUENCY_SECONDS: int(604800, 60, 2592000),
 
@@ -85,6 +87,25 @@ const Schema = z.object({
   BROWSER_SANDBOX: bool(true),
   BROWSER_PROXY_URL: z.string().optional(),
   BROWSER_STORAGE_DIR: z.string().default("./.browser-state"),
+  /** Persistent per-retailer profile (cookies, localStorage, cache survive restart). */
+  BROWSER_PERSISTENT_CONTEXT: bool(true),
+  /** Key material for encrypting stored session snapshots. Falls back to the webhook secret. */
+  BROWSER_SESSION_SECRET: z.string().optional(),
+  /** How many persistent profiles may stay open (LRU-evicted beyond this). */
+  BROWSER_PROFILE_MAX_COUNT: int(4, 1, 64),
+  /** A profile directory untouched for longer than this is pruned. */
+  BROWSER_PROFILE_RETENTION_SECONDS: int(604800, 3600, 7776000),
+  /** A retailer session is considered expired after this long without a successful navigation. */
+  BROWSER_SESSION_TTL_SECONDS: int(86400, 60, 2592000),
+  /** Where failure screenshots and other diagnostic evidence are written. */
+  BROWSER_DIAGNOSTICS_DIR: z.string().optional(),
+  BROWSER_SCREENSHOT_ON_FAILURE: bool(true),
+  /** Scroll the page so lazy-loaded price blocks render. */
+  BROWSER_SCROLL_ENABLED: bool(true),
+  /** Accept an ordinary cookie/consent banner when one is present. Never a challenge. */
+  BROWSER_CONSENT_HANDLING: bool(true),
+  /** How long to wait for a price element after load. */
+  BROWSER_PRICE_WAIT_MS: int(6000, 0, 60000),
 
   /** Search engine fallback used only when the direct page cannot be read. */
   SEARCH_FALLBACK_ENABLED: bool(true),
@@ -151,6 +172,7 @@ export interface AppConfig {
     batchSize: number;
     leaseSeconds: number;
     enabled: boolean;
+    staggerMs: number;
     minFrequencySeconds: number;
     maxFrequencySeconds: number;
   };
@@ -170,6 +192,17 @@ export interface AppConfig {
     sandbox: boolean;
     proxyUrl?: string;
     storageDir: string;
+    /** Persistent per-retailer contexts and encrypted session snapshots. */
+    persistent: boolean;
+    sessionSecret: string;
+    profileMaxCount: number;
+    profileRetentionSeconds: number;
+    sessionTtlSeconds: number;
+    diagnosticsDir: string;
+    screenshotOnFailure: boolean;
+    scrollEnabled: boolean;
+    consentHandling: boolean;
+    priceWaitMs: number;
   };
   search: {
     fallbackEnabled: boolean;
@@ -241,6 +274,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       batchSize: v.SCHEDULER_BATCH_SIZE,
       leaseSeconds: v.SCHEDULER_LEASE_SECONDS,
       enabled: v.SCHEDULER_ENABLED,
+      staggerMs: v.SCHEDULER_STAGGER_MS,
       minFrequencySeconds: v.MIN_FREQUENCY_SECONDS,
       maxFrequencySeconds: v.DEFAULT_MAX_FREQUENCY_SECONDS,
     },
@@ -260,6 +294,19 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       sandbox: v.BROWSER_SANDBOX,
       proxyUrl: v.BROWSER_PROXY_URL || undefined,
       storageDir: v.BROWSER_STORAGE_DIR,
+      persistent: v.BROWSER_PERSISTENT_CONTEXT,
+      // Stored session material must stay decryptable across restarts, so the
+      // key may not be random per process. Without a dedicated secret the
+      // webhook signing secret (already a required, stable secret) is used.
+      sessionSecret: v.BROWSER_SESSION_SECRET || v.WEBHOOK_SIGNING_SECRET,
+      profileMaxCount: v.BROWSER_PROFILE_MAX_COUNT,
+      profileRetentionSeconds: v.BROWSER_PROFILE_RETENTION_SECONDS,
+      sessionTtlSeconds: v.BROWSER_SESSION_TTL_SECONDS,
+      diagnosticsDir: v.BROWSER_DIAGNOSTICS_DIR || `${v.BROWSER_STORAGE_DIR.replace(/\/+$/, "")}/diagnostics`,
+      screenshotOnFailure: v.BROWSER_SCREENSHOT_ON_FAILURE,
+      scrollEnabled: v.BROWSER_SCROLL_ENABLED,
+      consentHandling: v.BROWSER_CONSENT_HANDLING,
+      priceWaitMs: v.BROWSER_PRICE_WAIT_MS,
     },
     search: {
       fallbackEnabled: v.SEARCH_FALLBACK_ENABLED,
