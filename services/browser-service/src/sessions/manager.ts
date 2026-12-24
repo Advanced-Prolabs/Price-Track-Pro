@@ -224,9 +224,11 @@ export class SessionManager {
     if (kind === "captcha") {
       return { requiresInteraction: true, errorCode: "CAPTCHA_REQUIRED", reason: snapshot.classification.reason };
     }
+    if (kind === "auth_required") {
+      return { requiresInteraction: true, errorCode: "AUTHENTICATION_REQUIRED", reason: snapshot.classification.reason };
+    }
     if (kind === "access_denied") {
-      const code = snapshot.httpStatus === 401 ? "AUTHENTICATION_REQUIRED" : "ACCESS_RESTRICTED";
-      return { requiresInteraction: true, errorCode: code, reason: snapshot.classification.reason };
+      return { requiresInteraction: true, errorCode: "ACCESS_RESTRICTED", reason: snapshot.classification.reason };
     }
     if (kind === "rate_limited") {
       return { requiresInteraction: false, errorCode: "RATE_LIMITED", reason: snapshot.classification.reason };
@@ -310,9 +312,11 @@ export class SessionManager {
     if (kind === "captcha") {
       return this.deps.sessions.markInterventionRequired(sessionId, snapshot.classification.reason, "CAPTCHA_REQUIRED");
     }
+    if (kind === "auth_required") {
+      return this.deps.sessions.markInterventionRequired(sessionId, snapshot.classification.reason, "AUTHENTICATION_REQUIRED");
+    }
     if (kind === "access_denied") {
-      const code = snapshot.httpStatus === 401 ? "AUTHENTICATION_REQUIRED" : "ACCESS_RESTRICTED";
-      return this.deps.sessions.markInterventionRequired(sessionId, snapshot.classification.reason, code);
+      return this.deps.sessions.markInterventionRequired(sessionId, snapshot.classification.reason, "ACCESS_RESTRICTED");
     }
     if (kind === "rate_limited" || kind === "server_error") {
       return this.deps.sessions.updateSessionHealth(sessionId, {

@@ -72,6 +72,7 @@ function needsIntervention(code: string | undefined): boolean {
 const KIND_TO_ERROR: Record<PageKind, ErrorCode> = {
   product: "PRICE_NOT_FOUND",
   captcha: "CAPTCHA_REQUIRED",
+  auth_required: "AUTHENTICATION_REQUIRED",
   access_denied: "ACCESS_RESTRICTED",
   not_found: "NOT_FOUND",
   rate_limited: "RATE_LIMITED",
