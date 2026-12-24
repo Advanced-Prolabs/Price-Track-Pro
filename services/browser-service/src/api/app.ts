@@ -266,6 +266,52 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     return { min: config.scheduler.minFrequencySeconds, max: config.scheduler.maxFrequencySeconds };
   }
 
+  /**
+   * Validates a monitor-to-session binding before it is written.
+   *
+   * A binding is authorised, not assumed: the requested session must belong to
+   * the authenticated key, must be for the same retailer domain as the monitor
+   * URL, and must be usable right now. Any failure is a 4xx — a session that
+   * belongs to another owner is reported as NOT_FOUND so its existence is not
+   * disclosed.
+   */
+  async function validateSessionBinding(
+    sessionId: string,
+    ownerId: string,
+    monitorDomain: string,
+  ): Promise<void> {
+    const session = await deps.sessions.getSessionForOwner(sessionId, ownerId);
+    if (!session) {
+      throw new ServiceError("NOT_FOUND_RESOURCE", `Session ${sessionId} was not found`, 404, { sessionId });
+    }
+    if (session.health === "retired") {
+      throw new ServiceError("CONFLICT", "A retired session cannot be bound to a monitor", 409, {
+        sessionId,
+        health: session.health,
+      });
+    }
+    // A session is established for one retailer domain. Binding a monitor whose
+    // URL is a different retailer would send that retailer's cookies to a site
+    // they were never issued for.
+    if (session.retailerDomain.toLowerCase() !== monitorDomain.toLowerCase()) {
+      throw new ServiceError(
+        "VALIDATION_ERROR",
+        `Session ${sessionId} was established for ${session.retailerDomain}, not ${monitorDomain}`,
+        400,
+        { sessionId, sessionDomain: session.retailerDomain, monitorDomain },
+      );
+    }
+    const validation = await deps.sessionManager.validateSession(sessionId, ownerId);
+    if (!validation.usable) {
+      throw new ServiceError(
+        "CONFLICT",
+        validation.reason ?? "The session is not usable",
+        409,
+        { sessionId, errorCode: validation.errorCode },
+      );
+    }
+  }
+
   // ---- health (unauthenticated) ------------------------------------------------
   app.get("/health", async (_request, reply) => {
     const started = Date.now();
@@ -291,10 +337,17 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   // ---- monitors ----------------------------------------------------------------
   app.post("/api/v1/monitors", async (request, reply) => {
+    const ownerId = ownerOf(request);
     const body = parseOrThrow(createMonitorSchema, request.body);
     const target = describeTarget(body.url, body.frequencySeconds, frequencyLimits());
     const { url, domain } = await validateMonitorUrl(target.url);
     const callbackUrl = await validateCallbackUrl(body.callbackUrl);
+
+    // A monitor may be registered against a session this owner established for
+    // the same retailer. The binding is validated before the row is written.
+    if (body.sessionId !== undefined) {
+      await validateSessionBinding(body.sessionId, ownerId, domain);
+    }
 
     const extraction = {
       method: body.extraction?.method ?? "auto",
@@ -316,10 +369,18 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       metadata: body.metadata ?? {},
       enabled: body.enabled ?? true,
       nextRunAt,
+      ownerId,
+      sessionId: body.sessionId ?? null,
     });
 
     logger.info(
-      { monitorId: monitor.id, productId: monitor.productId, domain: monitor.domain, frequencySeconds: monitor.frequencySeconds },
+      {
+        monitorId: monitor.id,
+        productId: monitor.productId,
+        domain: monitor.domain,
+        frequencySeconds: monitor.frequencySeconds,
+        sessionId: monitor.sessionId,
+      },
       "monitor registered",
     );
 
@@ -335,6 +396,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       domain: monitor.domain,
       url: monitor.url,
       callbackUrl: monitor.callbackUrl,
+      sessionId: monitor.sessionId,
     });
   });
 
@@ -364,6 +426,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   app.patch("/api/v1/monitors/:id", async (request, reply) => {
     const { id } = request.params as { id: string };
+    const ownerId = ownerOf(request);
     const body = parseOrThrow(patchMonitorSchema, request.body);
     const existing = await loadMonitor(id);
 
@@ -397,6 +460,17 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       };
     }
     if (body.enabled !== undefined) patch.enabled = body.enabled;
+
+    // Rebinding a session is validated exactly like the initial binding: the
+    // session must be this owner's, for the monitor's retailer, and usable.
+    // `null` explicitly unbinds (the monitor then runs ephemerally).
+    if (body.sessionId !== undefined) {
+      if (body.sessionId !== null) {
+        await validateSessionBinding(body.sessionId, ownerId, patch.domain ?? existing.domain);
+      }
+      patch.sessionId = body.sessionId;
+    }
+
 
     // A frequency or URL change re-bases the schedule from now. There is still
     // only one row in monitor_jobs, so there can never be a second scheduled job.

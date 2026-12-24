@@ -50,6 +50,14 @@ export const extractionSchema = z
   })
   .strict();
 
+/** A session id as issued by POST /api/v1/sessions. */
+const sessionIdString = z
+  .string()
+  .trim()
+  .min(1, "sessionId must not be empty")
+  .max(128, "sessionId is too long")
+  .regex(/^ses_[a-z0-9]+$/, "sessionId is not a valid session identifier");
+
 export const createMonitorSchema = z
   .object({
     productId: z.string().trim().min(1, "productId is required").max(128),
@@ -61,6 +69,8 @@ export const createMonitorSchema = z
     callbackUrl: urlString,
     extraction: extractionSchema.optional(),
     metadata: z.record(z.string(), z.unknown()).optional(),
+    /** Bind the monitor to a retailer session this owner established. */
+    sessionId: sessionIdString.optional(),
   })
   .strict();
 
@@ -74,6 +84,8 @@ export const patchMonitorSchema = z
     callbackUrl: urlString.optional(),
     extraction: extractionSchema.optional(),
     metadata: z.record(z.string(), z.unknown()).optional(),
+    /** A session id to bind, or null to unbind. */
+    sessionId: sessionIdString.nullable().optional(),
   })
   .strict()
   .refine((value) => Object.keys(value).length > 0, "at least one field must be provided");

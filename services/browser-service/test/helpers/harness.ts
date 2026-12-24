@@ -137,6 +137,7 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
     events,
     deliveries,
     profiles,
+    sessionManager,
   });
 
   const scheduler = new Scheduler({ config, logger: silentLogger, workerId, monitors, executions });
@@ -182,6 +183,7 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
       events,
       deliveries,
       profiles,
+      sessionManager,
     });
 
   const secondScheduler = (id: string): Scheduler =>

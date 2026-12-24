@@ -31,6 +31,7 @@ export interface SchedulerTickResult {
   enqueued: number;
   skippedDuplicate: number;
   pausedOrDeleted: number;
+  resumed: number;
   errors: number;
 }
 
@@ -63,11 +64,30 @@ export class Scheduler {
 
   /** One scheduler pass. Returns what it did, for metrics and tests. */
   async tick(): Promise<SchedulerTickResult> {
-    const result: SchedulerTickResult = { due: 0, enqueued: 0, skippedDuplicate: 0, pausedOrDeleted: 0, errors: 0 };
+    const result: SchedulerTickResult = { due: 0, enqueued: 0, skippedDuplicate: 0, pausedOrDeleted: 0, resumed: 0, errors: 0 };
     const now = this.now();
     const { config, workerId } = this.deps;
 
     if (!config.scheduler.enabled) return result;
+
+    // Monitors held for intervention are never claimed: they do not consume
+    // scheduler capacity while a human has to act. They resume here only once
+    // their bound session is genuinely usable again (healthy and unexpired).
+    // Clearing the flag hands the monitor back to the ordinary schedule, so a
+    // renewal can never fire a second, duplicate execution.
+    try {
+      const resumable = await this.deps.monitors.listResumableAfterIntervention();
+      for (const monitor of resumable) {
+        const cleared = await this.deps.monitors.clearIntervention(monitor.id, now);
+        if (cleared) result.resumed += 1;
+      }
+    } catch (error) {
+      this.deps.logger.error(
+        { err: error instanceof Error ? error.message : String(error) },
+        "scheduler could not resume monitors after intervention",
+      );
+      result.errors += 1;
+    }
 
     let claimed;
     try {

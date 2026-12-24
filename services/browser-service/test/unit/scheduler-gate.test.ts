@@ -105,6 +105,11 @@ describe("buildPriceResultEvent", () => {
     updatedAt: new Date("2026-01-01T00:00:00Z"),
     pausedAt: null,
     deletedAt: null,
+    ownerId: null,
+    sessionId: null,
+    interventionRequired: false,
+    interventionReason: null,
+    interventionAt: null,
   } as MonitorRecord;
 
   const observedAt = new Date("2026-01-01T12:00:00Z");

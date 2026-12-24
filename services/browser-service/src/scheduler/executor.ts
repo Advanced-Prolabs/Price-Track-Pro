@@ -9,13 +9,14 @@ import { ObservationRepository } from "../db/repositories/observations.js";
 import { EventRepository } from "../db/repositories/events.js";
 import { DeliveryRepository } from "../db/repositories/deliveries.js";
 import { ProfileRepository } from "../db/repositories/profiles.js";
+import type { SessionManager } from "../sessions/manager.js";
 import type {
   ErrorCode,
   ExecutionOutcome,
   ExecutionRecord,
   MonitorRecord,
 } from "../domain/types.js";
-import { isTransient } from "../domain/types.js";
+import { isErrorCode, isTransient } from "../domain/types.js";
 import { backoffDelayMs, shouldRetry } from "../domain/backoff.js";
 import { newEventId } from "../domain/ids.js";
 import { extractPrice } from "../extraction/index.js";
@@ -50,7 +51,22 @@ export interface ExecutorDeps {
   events: EventRepository;
   deliveries: DeliveryRepository;
   profiles: ProfileRepository;
+  /** Retailer session lifecycle: validation, health and post-execution updates. */
+  sessionManager: SessionManager;
   now?: () => Date;
+}
+
+/** Error codes that mean a human must act before this monitor can run again. */
+const INTERVENTION_CODES: ReadonlySet<string> = new Set([
+  "CAPTCHA_REQUIRED",
+  "AUTHENTICATION_REQUIRED",
+  "ACCESS_RESTRICTED",
+  "SESSION_EXPIRED",
+  "SESSION_PROFILE_MISSING",
+]);
+
+function needsIntervention(code: string | undefined): boolean {
+  return code !== undefined && INTERVENTION_CODES.has(code);
 }
 
 const KIND_TO_ERROR: Record<PageKind, ErrorCode> = {
@@ -138,8 +154,43 @@ export class Executor {
       return "cancelled";
     }
 
+    // A bound session is validated before any browser work. If it cannot be
+    // used (expired, missing profile, waiting on a human) the execution fails
+    // with that code, the monitor is flagged for intervention when appropriate,
+    // and no retry is enqueued — retrying cannot fix a challenge or a login wall.
+    let profileId: string | undefined;
+    if (monitor.sessionId) {
+      const validation = await this.deps.sessionManager.validateSession(monitor.sessionId, monitor.ownerId ?? "");
+      if (!validation.usable) {
+        const code: ErrorCode =
+          validation.errorCode && isErrorCode(validation.errorCode) ? (validation.errorCode as ErrorCode) : "SESSION_EXPIRED";
+        const message = validation.reason ?? "The bound browser session is not usable";
+        const at = this.now();
+        await this.deps.executions.setSessionId(execution.id, monitor.sessionId);
+        await this.persistFailure(
+          execution,
+          monitor,
+          { status: "failed", errorCode: code, errorMessage: message, diagnostics: { sessionId: monitor.sessionId, sessionHealth: validation.session?.health ?? null } },
+          at,
+          at,
+        );
+        await this.deps.monitors.recordOutcome(monitor.id, {
+          lastStatus: "failed",
+          lastErrorCode: code,
+          consecutiveFailures: monitor.consecutiveFailures + 1,
+          lastRunAt: at,
+        });
+        if (needsIntervention(code)) {
+          await this.deps.monitors.markInterventionRequired(monitor.id, message);
+        }
+        return "failed";
+      }
+      profileId = validation.session?.profileId;
+      await this.deps.executions.setSessionId(execution.id, monitor.sessionId);
+    }
+
     const startedAt = execution.startedAt ?? this.now();
-    const outcome = await this.deps.gate.run(siteKeyOf(monitor.domain), () => this.perform(monitor));
+    const outcome = await this.deps.gate.run(siteKeyOf(monitor.domain), () => this.perform(monitor, profileId));
     const finishedAt = this.now();
 
     if (outcome.status === "success") {
@@ -177,7 +228,7 @@ export class Executor {
   }
 
   /** Runs the browser and the extraction. Never throws; failures become outcomes. */
-  private async perform(monitor: MonitorRecord): Promise<ExecutionOutcome> {
+  private async perform(monitor: MonitorRecord, profileId?: string): Promise<ExecutionOutcome> {
     const diagnostics: Record<string, unknown> = { strategy: "direct" };
     try {
       const profile = await this.deps.profiles.findByDomain(monitor.domain);
@@ -200,11 +251,26 @@ export class Executor {
       const waitForSelectors = resolved.priceSelectors.slice(0, 6);
       let snapshot: NavigationSnapshot;
       try {
-        snapshot = await this.deps.browser.navigate(monitor.url, { waitForSelectors });
+        snapshot = await this.deps.browser.navigate(monitor.url, { waitForSelectors, profileId });
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         const code: ErrorCode = /timeout/i.test(message) ? "NAVIGATION_TIMEOUT" : /net::|DNS|ENOTFOUND|ECONNREFUSED/i.test(message) ? "NETWORK_ERROR" : "BROWSER_UNAVAILABLE";
         return { status: "failed", errorCode: code, errorMessage: message.slice(0, 500), diagnostics };
+      }
+
+      // Session health and last-successful-navigation are recorded from the
+      // snapshot that actually came back, through the one SessionManager.
+      if (monitor.sessionId) {
+        try {
+          const session = await this.deps.sessionManager.recordExecution(monitor.sessionId, snapshot);
+          diagnostics.session = {
+            sessionId: monitor.sessionId,
+            profileId: session ? session.profileId : null,
+            health: session ? session.health : null,
+          };
+        } catch (error) {
+          diagnostics.sessionError = error instanceof Error ? error.message : String(error);
+        }
       }
 
       diagnostics.httpStatus = snapshot.httpStatus;

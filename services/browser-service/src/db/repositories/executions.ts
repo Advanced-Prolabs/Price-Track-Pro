@@ -27,11 +27,12 @@ interface ExecutionRow {
   diagnostics: Record<string, unknown>;
   created_at: Date;
   updated_at: Date;
+  session_id: string | null;
 }
 
 const COLUMNS = `id, monitor_id, trigger, status, attempt, scheduled_for, available_at, started_at, finished_at,
   duration_ms, http_status, error_code, error_message, price, currency, availability, confidence,
-  extraction_method, source_url, strategy, observation_id, diagnostics, created_at, updated_at`;
+  extraction_method, source_url, strategy, observation_id, diagnostics, created_at, updated_at, session_id`;
 
 export function mapExecution(row: ExecutionRow): ExecutionRecord {
   return {
@@ -59,6 +60,7 @@ export function mapExecution(row: ExecutionRow): ExecutionRecord {
     diagnostics: row.diagnostics,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    sessionId: row.session_id ?? null,
   };
 }
 
@@ -319,6 +321,14 @@ export class ExecutionRepository {
     await this.db.query(`update monitor_executions set observation_id = $2, updated_at = now() where id = $1`, [
       executionId,
       observationId,
+    ]);
+  }
+
+  /** Records which browser session (if any) this execution ran through. */
+  async setSessionId(executionId: string, sessionId: string | null): Promise<void> {
+    await this.db.query(`update monitor_executions set session_id = $2, updated_at = now() where id = $1`, [
+      executionId,
+      sessionId,
     ]);
   }
 

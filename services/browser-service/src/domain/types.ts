@@ -20,6 +20,9 @@ export const ERROR_CODES = {
 
   // Access restriction: the page could not be read.
   ACCESS_RESTRICTED: { transient: false, description: "The retailer refused access (403)" },
+  AUTHENTICATION_REQUIRED: { transient: false, description: "The retailer requires a signed-in session" },
+  SESSION_EXPIRED: { transient: false, description: "The retailer browser session expired and must be renewed" },
+  SESSION_PROFILE_MISSING: { transient: false, description: "The stored browser profile for the session is missing" },
   NOT_FOUND: { transient: false, description: "The page does not exist (404/410)" },
   CAPTCHA_REQUIRED: { transient: true, description: "A CAPTCHA or bot check blocked the page" },
   RATE_LIMITED: { transient: true, description: "The retailer rate limited the request (429)" },
@@ -112,6 +115,14 @@ export interface MonitorRecord {
   updatedAt: Date;
   pausedAt: Date | null;
   deletedAt: Date | null;
+  /** Authenticated key fingerprint that registered the monitor. */
+  ownerId: string | null;
+  /** Retailer session this monitor is bound to, when the user established one. */
+  sessionId: string | null;
+  /** True when a human must complete an interaction before monitoring resumes. */
+  interventionRequired: boolean;
+  interventionReason: string | null;
+  interventionAt: Date | null;
 }
 
 export interface ExecutionRecord {
@@ -139,6 +150,8 @@ export interface ExecutionRecord {
   diagnostics: Record<string, unknown>;
   createdAt: Date;
   updatedAt: Date;
+  /** Browser session this execution ran through, when one was bound. */
+  sessionId: string | null;
 }
 
 /** A candidate price discovered on a page. */

@@ -164,6 +164,7 @@ async function bootstrap(): Promise<void> {
     events,
     deliveries,
     profiles,
+    sessionManager,
   });
 
   const scheduler = new Scheduler({ config, logger, workerId, monitors, executions });

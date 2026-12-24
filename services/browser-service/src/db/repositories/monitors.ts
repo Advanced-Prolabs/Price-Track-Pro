@@ -26,12 +26,18 @@ interface MonitorRow {
   updated_at: Date;
   paused_at: Date | null;
   deleted_at: Date | null;
+  owner_id: string | null;
+  session_id: string | null;
+  intervention_required: boolean;
+  intervention_reason: string | null;
+  intervention_at: Date | null;
 }
 
 const COLUMNS = `
   id, product_id, product_name, url, domain, frequency_seconds, currency, status, enabled,
   callback_url, extraction, metadata, next_run_at, last_run_at, last_status, last_error_code,
-  consecutive_failures, lease_owner, lease_expires_at, registered_at, updated_at, paused_at, deleted_at
+  consecutive_failures, lease_owner, lease_expires_at, registered_at, updated_at, paused_at, deleted_at,
+  owner_id, session_id, intervention_required, intervention_reason, intervention_at
 `;
 
 export function mapMonitor(row: MonitorRow): MonitorRecord {
@@ -59,6 +65,11 @@ export function mapMonitor(row: MonitorRow): MonitorRecord {
     updatedAt: row.updated_at,
     pausedAt: row.paused_at,
     deletedAt: row.deleted_at,
+    ownerId: row.owner_id,
+    sessionId: row.session_id,
+    interventionRequired: row.intervention_required,
+    interventionReason: row.intervention_reason,
+    interventionAt: row.intervention_at,
   };
 }
 
@@ -74,6 +85,10 @@ export interface CreateMonitorInput {
   metadata: Record<string, unknown>;
   enabled: boolean;
   nextRunAt: Date;
+  /** Authenticated key fingerprint that registered the monitor. */
+  ownerId?: string | null;
+  /** Retailer session to bind the monitor to, after ownership was validated. */
+  sessionId?: string | null;
 }
 
 export interface UpdateMonitorInput {
@@ -87,6 +102,8 @@ export interface UpdateMonitorInput {
   metadata?: Record<string, unknown>;
   enabled?: boolean;
   nextRunAt?: Date | null;
+  /** Null unbinds the session; a value must already be validated for the owner. */
+  sessionId?: string | null;
 }
 
 /**
@@ -101,8 +118,8 @@ export class MonitorRepository {
     const result = await this.db.query<MonitorRow>(
       `insert into monitor_jobs (
          id, product_id, product_name, url, domain, frequency_seconds, currency, status, enabled,
-         callback_url, extraction, metadata, next_run_at
-       ) values ($1,$2,$3,$4,$5,$6,$7,'active',$8,$9,$10,$11,$12)
+         callback_url, extraction, metadata, next_run_at, owner_id, session_id
+       ) values ($1,$2,$3,$4,$5,$6,$7,'active',$8,$9,$10,$11,$12,$13,$14)
        returning ${COLUMNS}`,
       [
         id,
@@ -117,6 +134,8 @@ export class MonitorRepository {
         JSON.stringify(input.extraction),
         JSON.stringify(input.metadata),
         input.nextRunAt,
+        input.ownerId ?? null,
+        input.sessionId ?? null,
       ],
     );
     return mapMonitor(result.rows[0]!);
@@ -185,6 +204,7 @@ export class MonitorRepository {
     if (patch.metadata !== undefined) add("metadata", JSON.stringify(patch.metadata));
     if (patch.enabled !== undefined) add("enabled", patch.enabled);
     if (patch.nextRunAt !== undefined) add("next_run_at", patch.nextRunAt);
+    if (patch.sessionId !== undefined) add("session_id", patch.sessionId);
     if (sets.length === 0) return this.findById(id);
     params.push(id);
     sets.push("updated_at = now()");
@@ -244,6 +264,7 @@ export class MonitorRepository {
            where deleted_at is null
              and status = 'active'
              and enabled
+             and not intervention_required
              and next_run_at is not null
              and next_run_at <= $2
              and (lease_owner is null or lease_expires_at <= $2)
@@ -340,5 +361,80 @@ export class MonitorRepository {
         where deleted_at is null and status = 'active' and enabled and next_run_at is null`,
     );
     return result.rowCount ?? 0;
+  }
+
+  /**
+   * Marks a monitor as waiting for a human (a CAPTCHA, a login wall, a session
+   * that expired). The schedule is deliberately cleared so the scheduler stops
+   * consuming capacity on a monitor that cannot run; the configuration and all
+   * history are preserved.
+   */
+  async markInterventionRequired(id: string, reason: string): Promise<MonitorRecord | null> {
+    const result = await this.db.query<MonitorRow>(
+      `update monitor_jobs
+          set intervention_required = true,
+              intervention_reason = $2,
+              intervention_at = now(),
+              next_run_at = null,
+              lease_owner = null, lease_expires_at = null,
+              updated_at = now()
+        where id = $1 and deleted_at is null and status <> 'deleted'
+        returning ${COLUMNS}`,
+      [id, reason.slice(0, 500)],
+    );
+    const row = result.rows[0];
+    return row ? mapMonitor(row) : null;
+  }
+
+  /**
+   * Clears the intervention flag once the session is usable again, and gives
+   * the monitor a fresh schedule. Idempotent: clearing a monitor that is not in
+   * intervention changes nothing.
+   */
+  async clearIntervention(id: string, nextRunAt: Date): Promise<MonitorRecord | null> {
+    const result = await this.db.query<MonitorRow>(
+      `update monitor_jobs
+          set intervention_required = false,
+              intervention_reason = null,
+              intervention_at = null,
+              next_run_at = $2,
+              updated_at = now()
+        where id = $1 and deleted_at is null and intervention_required
+        returning ${COLUMNS}`,
+      [id, nextRunAt],
+    );
+    const row = result.rows[0];
+    return row ? mapMonitor(row) : null;
+  }
+
+  /** Monitors currently waiting for human intervention. */
+  async listInterventionRequired(): Promise<MonitorRecord[]> {
+    const result = await this.db.query<MonitorRow>(
+      `select ${COLUMNS} from monitor_jobs
+        where intervention_required and deleted_at is null and status <> 'deleted'
+        order by intervention_at asc`,
+    );
+    return result.rows.map(mapMonitor);
+  }
+
+  /**
+   * Monitors whose bound session is healthy again after an intervention: the
+   * scheduler uses this to resume them exactly once, and only when the session
+   * is genuinely usable.
+   */
+  async listResumableAfterIntervention(): Promise<MonitorRecord[]> {
+    const result = await this.db.query<MonitorRow>(
+      `select ${COLUMNS.split(",").map((c) => `m.${c.trim()}`).join(", ")}
+         from monitor_jobs m
+         join browser_sessions s on s.session_id = m.session_id
+        where m.intervention_required
+          and m.deleted_at is null
+          and m.status = 'active'
+          and m.enabled
+          and s.health in ('new', 'healthy')
+          and (s.expires_at is null or s.expires_at > now())
+        order by m.intervention_at asc`,
+    );
+    return result.rows.map(mapMonitor);
   }
 }

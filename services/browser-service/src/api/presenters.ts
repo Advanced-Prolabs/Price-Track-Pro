@@ -42,6 +42,10 @@ export function presentMonitor(monitor: MonitorRecord) {
     consecutiveFailures: monitor.consecutiveFailures,
     pausedAt: iso(monitor.pausedAt),
     deletedAt: iso(monitor.deletedAt),
+    sessionId: monitor.sessionId,
+    interventionRequired: monitor.interventionRequired,
+    interventionReason: monitor.interventionReason,
+    interventionAt: iso(monitor.interventionAt),
   };
 }
 
@@ -63,6 +67,8 @@ export function presentMonitorSummary(monitor: MonitorRecord) {
     lastErrorCode: monitor.lastErrorCode,
     consecutiveFailures: monitor.consecutiveFailures,
     registeredAt: monitor.registeredAt.toISOString(),
+    sessionId: monitor.sessionId,
+    interventionRequired: monitor.interventionRequired,
   };
 }
 
