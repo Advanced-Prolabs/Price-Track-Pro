@@ -32,6 +32,7 @@ export async function truncateAll(pool: pg.Pool): Promise<void> {
       price_observations,
       monitor_executions,
       monitor_jobs,
+      browser_sessions,
       extraction_rules,
       retailer_profiles,
       service_audit_logs,
