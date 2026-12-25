@@ -35,6 +35,7 @@ pnpm dev:web
 pnpm typecheck
 pnpm test       # engine, extractor, website
 pnpm test:db    # database rules and tracker; needs db:start
+pnpm test:analyst # price-request queue and the whole analyst path; starts its own PostgreSQL, no Docker
 pnpm test:e2e   # full journeys in a browser; needs db:start
 pnpm measure:store https://www.store.com.au/product/a https://www.store.com.au/product/b
                 # reads real pages politely and reports what it found; check the store's terms first

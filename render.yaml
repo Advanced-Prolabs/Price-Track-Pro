@@ -14,6 +14,9 @@ services:
       - { key: CHROMIUM_SANDBOX, value: "true" }
       - { key: BOT_INFO_URL, value: "https://price-track-pro-web.vercel.app/bot" }
       - { key: EXTRACTOR_TOKEN, generateValue: true }
+      # Signs the analyst's tasks. Only the tracker and this service hold it. Tasks arrive on port 8082.
+      - { key: EXTRACTOR_TASK_SECRET, generateValue: true }
+      - { key: TASK_PORT, value: "8082" }
   - type: web # Only /health answers. It needs a public port for Render's health check.
     name: ptp-tracker
     runtime: docker
@@ -27,6 +30,8 @@ services:
     envVars:
       - key: EXTRACTOR_TOKEN
         fromService: { type: pserv, name: ptp-extractor, envVarKey: EXTRACTOR_TOKEN }
+      - key: EXTRACTOR_TASK_SECRET
+        fromService: { type: pserv, name: ptp-extractor, envVarKey: EXTRACTOR_TASK_SECRET }
       - { key: EXTRACTOR_URL, value: "http://ptp-extractor:8080" }
       - { key: APP_URL, value: "https://price-track-pro-web.vercel.app" }
       - { key: DATABASE_URL, sync: false }
