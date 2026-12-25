@@ -28,7 +28,8 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      - run: pnpm db:start
+      # Only the files named in supabase/our-migrations.txt. The analyst's app has its own database, and its files are left out.
+      - run: node scripts/our-database.mjs start
       - run: pnpm test:db
       - run: pnpm --filter @ptp/web exec playwright install --with-deps chromium
       - run: pnpm test:e2e
