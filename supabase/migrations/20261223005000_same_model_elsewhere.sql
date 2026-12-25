@@ -33,10 +33,6 @@ alter table public.monitored_listings add column auto boolean not null default f
 grant select (auto) on public.monitored_listings to authenticated;
 
 insert into public.system_settings (key, value, description) values ('elsewhere_enabled', 'true', 'When a store can''t be read, follow the same model at stores that allow our checks') on conflict (key) do nothing;
-do $$ declare src text := replace(pg_get_functiondef('public.admin_set_setting(text,jsonb,text)'::regprocedure), chr(13), ''); begin
-  if strpos(src, '''research_enabled'', ''research_hours''') = 0 or strpos(src, '''admin_requires_mfa'', ''research_enabled'') then') = 0 then raise exception 'Unexpected version of admin_set_setting'; end if;
-  execute replace(replace(src, '''research_enabled'', ''research_hours''', '''elsewhere_enabled'', ''research_enabled'', ''research_hours'''), '''admin_requires_mfa'', ''research_enabled'') then', '''admin_requires_mfa'', ''research_enabled'', ''elsewhere_enabled'') then');
-end $$;
 
 create function private.elsewhere_on() returns boolean language sql stable security definer set search_path = '' as $$
   select private.setting('elsewhere_enabled', 'true') = 'true' and private.setting('monitoring_enabled', 'true') = 'true' $$;

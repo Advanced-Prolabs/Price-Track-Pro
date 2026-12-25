@@ -30,6 +30,7 @@ const WRITES: [string, object, string[]][] = [
   ...["new_password", "end_date", "trial_end", "rename"].map((a): [string, object, string[]] => ["admin_account_access", { p_user: ID, p_action: a, p_value: "", p_reason: why }, ["support"]]), ...["lock", "unlock", "require_two_step", "stop_requiring_two_step", "confirm_email", "change_email"].map((a): [string, object, string[]] => ["admin_account_access", { p_user: ID, p_action: a, p_value: "", p_reason: why }, []]),
   ["admin_set_plan_exemption", { p_user: ID, p_exempt: true, p_reason: why }, ["billing"]], ["admin_set_password", { p_user: ID, p_password: "", p_must_change: true, p_reason: why }, []], ["admin_create_user", { p_email: "", p_name: "", p_password: "", p_must_change: true, p_access: "none", p_plan: null, p_until: null, p_days: null, p_reason: why }, []],
   ["admin_add_supplier", { p_name: "x", p_basis: "", p_stores: [], p_reason: why }, ["ops"]], ["admin_supplier", { p_id: ID, p_action: "live", p_stores: null, p_reason: why }, ["ops"]],
+  ["admin_set_search_setting", { p_key: "research_hours", p_value: 1, p_reason: why }, ["ops", "tech"]],
   ["admin_view_as", { p_user: ID, p_reason: why }, []], ["admin_stop_viewing", {}, []],
   ["admin_delete_customer", { p_user: ID, p_email: "", p_reason: why }, []], ["admin_tracked_product", { p_id: ID, p_action: "pause", p_reason: why }, ["support"]],
   ["admin_start_diagnosis", { p_url: "", p_listing: null, p_visible: null, p_reason: why }, ["ops"]], ["admin_attach_visit", { p_id: ID, p_visit: null }, ["ops"]], ["admin_diagnosis_rules", { p_id: ID, p_reason: why }, ["ops"]],
@@ -216,6 +217,11 @@ describe("operations", () => {
 });
 
 describe("system", () => {
+  it("changes the settings for finding prices elsewhere, within their limits, and writes it down", async () => {
+    const set = (k: string, v: unknown) => call(ops.client, "admin_set_search_setting", { p_key: k, p_value: v, p_reason: why }), now = async (k: string) => (await one(`select value from system_settings where key = $1`, k)).value;
+    await set("elsewhere_enabled", false); expect(await now("elsewhere_enabled")).toBe(false); await set("elsewhere_enabled", true); expect(await now("elsewhere_enabled")).toBe(true); expect((await audited("setting.update", "elsewhere_enabled")).length).toBeGreaterThan(1);
+    for (const [k, v] of [["elsewhere_enabled", 1], ["research_hours", 5], ["research_min_confidence", 101], ["research_daily_runs", "3"]] as const) await expect(set(k, v)).rejects.toThrow("bad_input"); await expect(set("maintenance_mode", true)).rejects.toThrow("setting_locked");
+  });
   it("keeps the two-step rule out of reach and records setting changes", async () => {
     await expect(call(tech.client, "admin_set_setting", { p_key: "admin_requires_mfa", p_value: true, p_reason: why })).rejects.toThrow("forbidden");
     await call(tech.client, "admin_set_setting", { p_key: "maintenance_mode", p_value: true, p_reason: why }); expect((await anon().rpc("service_status")).data).toEqual({ maintenance: true }); await call(tech.client, "admin_set_setting", { p_key: "maintenance_mode", p_value: false, p_reason: why });
