@@ -1,6 +1,6 @@
 # Data, retention and supplier register
 
-Draft for legal review. This describes what the code does at commit `195f778`. Update it, and the privacy policy, whenever a table, supplier or region changes.
+Draft for legal review. This describes what the code does at commit `af5254b`. Update it, and the privacy policy, whenever a table, supplier or region changes.
 
 ## Personal information and how long it stays
 
@@ -17,9 +17,11 @@ Draft for legal review. This describes what the code does at commit `195f778`. U
 | Support messages | `support_requests` | Text cleared with the account; closed ones after 24 months | An open one from a deleted account stays, without text |
 | Wrong-match reports | `product_match_reviews` | Text cleared with the account; closed ones after 24 months | Same |
 | Invoices | `invoices` | Never. The account link is removed. | Fine for 5 years; set an end date. Without the link, finding a former customer's invoice needs the payment provider. |
-| Payment events | `payment_events` | Never. The account link is removed. | Billing branch keeps only the provider's reference |
-| Subscription agreement: wording, price, time | `billing_agreements` (billing branch) | Never. The name is removed. | Needs an end date. With invoices, it can still be matched to a person through Stripe, so treat it as personal information. |
+| Payment events | `payment_events` | Never. The account link is removed. | Holds only the provider's reference |
+| Subscription agreement: wording, price, time | `billing_agreements` | Never. The name is removed. | Needs an end date. With invoices, it can still be matched to a person through Stripe, so treat it as personal information. |
 | Staff action log | `administrator_audit_logs` | Never. It cannot be changed. | Can include account number and old values. Do not write contact details to it. |
+| Changes to accounts, plans, trials and settings | `database_changes` | Daily job, 13 months | Holds account numbers. Names, mobile numbers, coded emails and payment references are hidden. |
+| Website and tracker errors | `app_logs` | Daily job, 90 days | Error text could still carry a personal detail. Check a sample before launch. |
 | Pages that customers captured in their own browser, cleaned (`captures.page`) | `captures` | Daily job, 7 days (`capture_page_days`). Capture was removed on 23 December 2026, so no new ones arrive. | The clean-up was automatic and can have missed a personal detail in ordinary text |
 | Record of each past capture: person, store, time, result | `captures` | Daily job, 365 days (`capture_log_days`), or account deleted | None |
 | Prices captured in the past | `product_listings` with an `owner_id`, and their `price_observations` and `price_history_aggregates` | Account deleted, or a daily job once the product is removed and 90 days have passed since the last capture | Visible to that customer, and to staff with `operations.read` |
@@ -27,6 +29,9 @@ Draft for legal review. This describes what the code does at commit `195f778`. U
 | Use counters, which can include a mobile number | `private.rate_limits` | Daily job, 2 days | None |
 | Messages from outside price suppliers and our requests to them (links, prices and a staff reference, nothing about a customer) | `supplier_events`, `supplier_asks` | Daily job, 90 days | None |
 | Failed-page diagnostics (mostly not personal) | `extraction_diagnostics` | Daily job, 30 days | None |
+| Close looks at a store page: who asked, cleaned list of requests, picture of the page, and an administrator's own visit if they add it | `browser_diagnoses` | Tracker, 30 days | No cookies, headers, parameter values or answers are kept. Deletion stops while no tracker is running. |
+| Failures at stores (not personal) | `failure_events` | Daily job, 90 days | None |
+| Staff member who entered or approved a price, with a note | `price_observations` | Never | Only staff can read it. Set an end date. |
 
 Shared price records (`products`, `product_listings`, `price_observations`, `price_history_aggregates`) hold no customer number, except for prices captured in the past, which belong to one customer. The shared ones stay after an account is deleted. `capture_profiles` and the tables beside it still hold how a store's pages are built, with no personal information. Nothing uses or deletes them.
 
@@ -47,9 +52,10 @@ None of these agreements has been confirmed as signed. A supplier may be used wi
 | Supabase | All customer records | Project is in Sydney. The company and support staff may be elsewhere. | Accept the data agreement. Free plan has no automatic backups; Pro keeps 7 days ([pricing](https://supabase.com/pricing.md)). Use Pro for launch. |
 | Vercel | Web requests, IP address, page data in transit | Sydney, set in `apps/web/vercel.json`. Routing and delivery run worldwide ([Vercel](https://vercel.com/docs/functions/configuring-functions/region.md)). | Check the region after the first deployment. Accept the data agreement. |
 | Render | Email, mobile number, alert content in transit | Singapore, set in `render.yaml` | Accept the data agreement |
+| The owner's own computer | Can read the whole database while the price checker runs there in Docker Desktop, in place of Render | The owner's premises | Encrypt the disk, lock the screen and use a separate sign-in. The database address and password are kept in a private Docker volume, `ptp-checker_database`. Remove the volume when Render takes over. If the earlier zip version was used, also delete the copy it saved in the Windows user folder. Stores see the owner's home internet address. |
 | Resend | Email address, message content | United States, whatever sending region is chosen. Kept 30 days ([Resend](https://resend.com/security/gdpr)) | Accept the data agreement |
 | Twilio | Mobile number, SMS text | United States by default ([Twilio regions](https://www.twilio.com/docs/global-infrastructure/understanding-twilio-regions.md)). Shown for 13 months, then kept until deleted ([Twilio](https://support.twilio.com/hc/en-us/articles/223181008-Twilio-SMS-message-and-traffic-storage)) | Accept the data agreement. Set the shortest retention and turn off archives. |
-| Stripe | Billing contact and card details | To confirm in its agreement | Not in use yet. Billing branch sends email, account number, and agreement and coupon references. |
+| Stripe | Billing contact and card details | To confirm in its agreement | Built but not switched on. It receives email, account number, and agreement and coupon references. |
 
 ### Cross-border assessment (APP 8)
 

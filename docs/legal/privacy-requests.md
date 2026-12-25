@@ -19,7 +19,7 @@ Draft for legal review. Requests arrive in Help and support under "My personal i
 
 ## Correction
 
-Customers can change their name, time zone and mobile number. Staff must change an email address, after confirming control of both the old and new addresses. If you refuse a correction, give written reasons, and attach the person's own statement to the record if they ask.
+Customers can change their name, time zone and mobile number. Staff change an email address on the customer's admin page, after confirming control of both the old and new addresses. If you refuse a correction, give written reasons, and attach the person's own statement to the record if they ask.
 
 ## Deletion
 

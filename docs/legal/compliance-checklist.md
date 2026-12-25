@@ -1,6 +1,6 @@
 # Compliance checklist
 
-Draft for legal review. Checked against the code at commit `195f778` on 22 December 2026. Other parts of the app are still being built, so recheck before launch.
+Draft for legal review. Checked against the code at commit `af5254b` from 23 December 2026. Recheck before launch.
 
 **Status:** **Done** = in the code and confirmed by reading it. **Drafted** = written, awaiting a lawyer. **Missing** = not in the code. **Owner** = a business decision or action.
 
@@ -18,7 +18,7 @@ Draft for legal review. Checked against the code at commit `195f778` on 22 Decem
 | 8 | Supplier data agreements accepted (Supabase, Vercel, Render, Resend, Twilio, Stripe) | Owner | Owner |
 | 9 | Website functions run in Sydney | Set in `vercel.json`. Confirm after deployment. | Hosting |
 | 10 | Sign-up says 18 or over and gives a short privacy notice | Done. Add the business name when known. | App |
-| 11 | Subscription facts shown beside the Subscribe button, and online cancellation | Being built on the billing branch. Check it when merged. | Billing |
+| 11 | Subscription facts shown beside the Subscribe button, and online cancellation | Done in code: `/subscription/confirm` and `/subscription`. Not yet tried with a real Stripe account. | Owner |
 | 12 | GST registration decided; prices and invoices match it | Owner | Owner, Billing |
 | 13 | Breach plan names filled in and practised | Drafted | Owner |
 | 14 | Paid database plan with daily backups | Owner | Owner |
@@ -38,16 +38,17 @@ Do not open SMS until 4, 5 and 6 are done. Do not open payments until 11 and 12 
 | Encryption at rest | Relies on Supabase | Confirm in its agreement |
 | Staff access limited by role | Done | `private.has_permission` |
 | Two-step sign-in for staff | Optional | Each administrator chooses. The owner can require it for all in Configuration (`admin_requires_mfa`). Consider requiring it before staff other than the owner get access |
-| Staff viewing a customer's account | Done, owner only | Read only, for up to an hour, with a reason in the staff log. Tell customers about it in the privacy policy. |
-| Staff changes recorded and unchangeable | Partly | The log cannot be edited. Staff screens are still being built. |
+| Passwords set by staff | Done | The customer is told by email and, unless staff turn it off, must choose a new one at the next sign-in. Keep that on. |
+| Staff viewing a customer's account | Done, owner only | Read only, for up to an hour, with a reason in the staff log. The privacy policy says so. |
+| Staff changes recorded and unchangeable | Done | Every admin change needs a reason and goes to a log that cannot be edited |
 | Download my data | Done | `export_my_data`. Sign-in records and the coded email are given on request. |
-| Correct my data | Partly | No self-service email change |
+| Correct my data | Partly | No self-service email change. Staff can change it from the customer's admin page. |
 | Delete my account | Done | The text of support messages and match reports is cleared too |
 | Retention periods | Partly | `private.apply_retention`. No end date for inactive accounts, invoices, payment events or the staff log. |
 | Supplier register and overseas assessment | Drafted | [data-register.md](data-register.md) |
 | Privacy request steps | Drafted | [privacy-requests.md](privacy-requests.md) |
 | Breach plan | Drafted | [breach-response.md](breach-response.md) |
-| Incident log | Missing | Suggested to the admin area |
+| Incident log | Done | `privacy_incidents`, in the admin legal page. Names of affected people must not go in it. |
 
 ## Terms and consent
 
@@ -81,9 +82,10 @@ Do not open SMS until 4, 5 and 6 are done. Do not open payments until 11 and 12 
 | Price after the trial shown first | Done | Welcome and pricing pages |
 | 30 days' notice of a price increase | Not needed yet | Billing says existing subscribers keep their agreed price. A notice must be built before raising it. |
 | 30 days' notice of terms changes | Missing | The draft terms promise it |
-| Failed payments | Being built | Plan continues for 7 days and the email gives the date |
-| Refunds | Being built, by hand | Ending a plan does not refund automatically. Staff must refund unused time whenever the terms promise it. |
-| GST wording | Being built | Off until `GST_REGISTERED` is set. Legal name and ABN come from Stripe. |
+| Failed payments | Done | The plan continues for 7 days and the email gives the date. No late fee. |
+| Refunds | Done, by hand | Ending a plan does not refund automatically. Staff must refund unused time whenever the terms promise it. |
+| End date set on a paid account | Watch | It stops the plan early but does not cancel or refund it. Do both by hand. |
+| GST wording | Done | Off until GST registration is set in the business details, which needs real details first. Stripe prints its own copy of the name and ABN, so set both. |
 | No card surcharge | Drafted | Terms promise it |
 | Observation time and store shown with a price | Done | Emails include the time. SMS does not, though it links to the page. |
 | Uncertain prices not shown as confirmed | Done | `lib/format.ts` and its tests |
@@ -95,8 +97,13 @@ Do not open SMS until 4, 5 and 6 are done. Do not open payments until 11 and 12 
 |---|---|---|
 | Identifies itself | Done | `PriceTrackPro` with a contact page |
 | Follows robots.txt | Done | Checked before each page and redirect, refreshed daily |
-| Stops when refused; no CAPTCHA solving or disguise | Done | `packages/engine/src/access.ts` |
-| Can switch a store off or slow it down | Done in the database | Staff screen being built |
+| Stops when refused; no CAPTCHA solving or disguise | Done | `packages/engine/src/access.ts` and `failure.ts`. Waits 24 hours by default, longer after each further refusal. At an unreviewed store, three in a row stop it until a person decides. The browser looks for a human check before it clicks or moves the pointer. |
+| Store terms read | Missing | No store reviewed. Any link can be tracked, up to once an hour at an unreviewed store, unless `reviewed_stores_only` is on. |
+| Cookie notices | For the lawyer | Accepted by the browser at the owner's request; cookies kept in memory for up to a day |
+| Feeds and data companies | None connected | A written reason is required for each. Add any new company to the supplier register first if it receives personal information. |
+| Prices entered by staff | Done | Who, where and when are recorded, and only staff can read that |
+| Hosting suppliers' own rules on scraping | Open | Supabase bans storing scraped data that breaks a store's terms or robots.txt, or has no explicit authorisation. Vercel bans scrapers, so none runs there. See section 7 of the [assessment](assessment.md). |
+| Can switch a store off or slow it down | Done | Admin retailers page |
 | Contact address for stores | Missing | `/bot` explains robots.txt but gives no email |
 | Store images not shown | Done | Address stored, image not displayed |
 
