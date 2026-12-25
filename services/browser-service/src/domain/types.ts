@@ -210,6 +210,8 @@ export interface ExecutionOutcome {
   errorCode?: ErrorCode;
   errorMessage?: string;
   strategy?: string;
+  /** Retry-After the retailer sent, in milliseconds. Normalised before use. */
+  retryAfterMs?: number | null;
   diagnostics: Record<string, unknown>;
   candidates?: PriceCandidate[];
 }
@@ -225,4 +227,12 @@ export interface OutboundEventRecord {
   deliveryStatus: DeliveryStatus;
   createdAt: Date;
   updatedAt: Date;
+  /** Authenticated key fingerprint that owns the monitor this event came from. */
+  ownerId: string | null;
+  /** Price observation this event reports, when the execution recorded one. */
+  observationId: string | null;
+  /** Payload schema version. */
+  schemaVersion: number;
+  /** Stable per-event key used for downstream deduplication. */
+  idempotencyKey: string | null;
 }

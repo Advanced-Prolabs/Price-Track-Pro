@@ -20,6 +20,8 @@ services:
       CHROMIUM_SANDBOX: "true"
       BOT_INFO_URL: https://price-track-pro-web.vercel.app/bot
       EXTRACTOR_TOKEN_FILE: /token/value
+      EXTRACTOR_TASK_SECRET_FILE: /token/task
+      TASK_PORT: "8082"
     volumes: ["token:/token:ro"]
     healthcheck: { test: [CMD, node, -e, "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"], interval: 15s, timeout: 5s, retries: 4, start_period: 60s, start_interval: 2s }
     logging: &logging { driver: json-file, options: { max-size: 5m, max-file: "3" } }
@@ -42,6 +44,7 @@ services:
       APP_URL: https://price-track-pro-web.vercel.app
       EXTRACTOR_URL: http://reader:8080
       EXTRACTOR_TOKEN_FILE: /token/value
+      EXTRACTOR_TASK_SECRET_FILE: /token/task
       DATABASE_URL_FILE: /database/url
     volumes: ["token:/token:ro", "database:/database:ro"]
     healthcheck: { test: [CMD, node, -e, "fetch('http://127.0.0.1:8081/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"], interval: 15s, timeout: 5s, retries: 4, start_period: 30s, start_interval: 2s }

@@ -42,6 +42,24 @@ const int = (fallback: number, min: number, max: number) =>
       return parsed;
     });
 
+const float = (fallback: number, min: number, max: number) =>
+  z
+    .string()
+    .optional()
+    .transform((value, ctx) => {
+      if (value === undefined || value.trim() === "") return fallback;
+      const parsed = Number(value.trim());
+      if (!Number.isFinite(parsed)) {
+        ctx.addIssue({ code: "custom", message: `expected a number, received "${value}"` });
+        return z.NEVER;
+      }
+      if (parsed < min || parsed > max) {
+        ctx.addIssue({ code: "custom", message: `expected ${min}..${max}, received ${parsed}` });
+        return z.NEVER;
+      }
+      return parsed;
+    });
+
 const Schema = z.object({
   NODE_ENV: z.string().default("production"),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
@@ -78,6 +96,8 @@ const Schema = z.object({
   RETRY_MAX_ATTEMPTS: int(3, 1, 20),
   RETRY_BASE_DELAY_SECONDS: int(30, 1, 3600),
   RETRY_MAX_DELAY_SECONDS: int(3600, 10, 86400),
+  /** Fraction (0..1) of the computed backoff added as positive jitter. 0 disables jitter. */
+  RETRY_JITTER_RATIO: float(0.2, 0, 1),
 
   /** Browser engine. */
   BROWSER_HEADLESS: bool(true),
@@ -136,6 +156,22 @@ const Schema = z.object({
   WEBHOOK_BATCH_SIZE: int(20, 1, 500),
   WEBHOOK_POLL_MS: int(2000, 200, 120000),
   WEBHOOK_DEAD_LETTER_AFTER_ATTEMPTS: int(6, 1, 50),
+  /** Fraction (0..1) of the delivery backoff added as positive jitter. */
+  WEBHOOK_JITTER_RATIO: float(0.2, 0, 1),
+  /** How long a delivery worker holds a claimed attempt before it may be reclaimed. */
+  WEBHOOK_LEASE_SECONDS: int(60, 5, 3600),
+
+  /**
+   * The main Price Track application's supplier receiver.
+   *
+   * Price Track exposes POST <url>/api/webhooks/prices/<supplierId>, signed with
+   * the per-supplier key it issued. Delivery to that contract is only enabled
+   * when the URL, the supplier id and the supplier key are all configured; the
+   * key is the credential and is never logged.
+   */
+  PRICE_TRACK_API_URL: z.string().optional().default(""),
+  PRICE_TRACK_SUPPLIER_ID: z.string().optional().default(""),
+  PRICE_TRACK_SUPPLIER_SECRET: z.string().optional().default(""),
 
   /** API protection. */
   RATE_LIMIT_PER_MINUTE: int(120, 1, 100000),
@@ -169,6 +205,16 @@ export interface AppConfig {
     batchSize: number;
     pollMs: number;
     deadLetterAfterAttempts: number;
+    jitterRatio: number;
+    leaseSeconds: number;
+  };
+  /** The main Price Track application's supplier receiver contract. */
+  priceTrack: {
+    apiUrl: string;
+    supplierId: string;
+    supplierSecret: string;
+    /** True only when the URL, supplier id and supplier key are all present. */
+    enabled: boolean;
   };
   migrateOnStart: boolean;
   scheduler: {
@@ -188,6 +234,7 @@ export interface AppConfig {
     retryMaxAttempts: number;
     retryBaseDelaySeconds: number;
     retryMaxDelaySeconds: number;
+    retryJitterRatio: number;
   };
   browser: {
     headless: boolean;
@@ -273,6 +320,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       batchSize: v.WEBHOOK_BATCH_SIZE,
       pollMs: v.WEBHOOK_POLL_MS,
       deadLetterAfterAttempts: v.WEBHOOK_DEAD_LETTER_AFTER_ATTEMPTS,
+      jitterRatio: v.WEBHOOK_JITTER_RATIO,
+      leaseSeconds: v.WEBHOOK_LEASE_SECONDS,
+    },
+    priceTrack: {
+      apiUrl: v.PRICE_TRACK_API_URL.trim().replace(/\/+$/, ""),
+      supplierId: v.PRICE_TRACK_SUPPLIER_ID.trim(),
+      supplierSecret: v.PRICE_TRACK_SUPPLIER_SECRET.trim(),
+      enabled:
+        v.PRICE_TRACK_API_URL.trim().length > 0 &&
+        v.PRICE_TRACK_SUPPLIER_ID.trim().length > 0 &&
+        v.PRICE_TRACK_SUPPLIER_SECRET.trim().length > 0,
     },
     migrateOnStart: v.RUN_MIGRATIONS_ON_START,
     scheduler: {
@@ -292,6 +350,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       retryMaxAttempts: v.RETRY_MAX_ATTEMPTS,
       retryBaseDelaySeconds: v.RETRY_BASE_DELAY_SECONDS,
       retryMaxDelaySeconds: v.RETRY_MAX_DELAY_SECONDS,
+      retryJitterRatio: v.RETRY_JITTER_RATIO,
     },
     browser: {
       headless: v.BROWSER_HEADLESS,

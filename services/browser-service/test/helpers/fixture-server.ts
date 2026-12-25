@@ -43,6 +43,12 @@ export interface FixtureServer {
   page(path: string): string;
   /** Requests received by the webhook receiver. */
   delivered: Array<{ headers: Record<string, string | string[] | undefined>; body: string; receivedAt: number }>;
+  /**
+   * How many requests each path has received. Lets a test prove the service did
+   * not hammer a challenge or login page: a page that must not be retried shows
+   * exactly one hit.
+   */
+  hits: Record<string, number>;
   /** Set how the webhook receiver should respond next. */
   setWebhookResponse(status: number, body?: string): void;
   /** Make the webhook receiver fail with the given status for the next N requests. */
@@ -54,7 +60,7 @@ export interface FixtureServer {
   close(): Promise<void>;
 }
 
-const PAGES: Record<string, { status: number; body: string; contentType?: string }> = {
+const PAGES: Record<string, { status: number; body: string; contentType?: string; headers?: Record<string, string> }> = {
   "/product/json-ld": { status: 200, body: JSON_LD_PRODUCT_PAGE },
   "/product/rrp-sale": { status: 200, body: RRP_AND_SALE_PAGE },
   "/product/ambiguous": { status: 200, body: AMBIGUOUS_PRICES_PAGE },
@@ -66,8 +72,59 @@ const PAGES: Record<string, { status: number; body: string; contentType?: string
   "/product/empty": { status: 200, body: EMPTY_SHELL_PAGE },
   "/product/captcha": { status: 200, body: CAPTCHA_PAGE },
   "/product/access-denied": { status: 403, body: ACCESS_DENIED_PAGE },
+  // A login wall (HTTP 401): the store is asking for credentials, not refusing access.
+  "/product/auth-required": {
+    status: 401,
+    body:
+      '<!doctype html><html><head><title>Sign in</title></head><body>' +
+      '<h1>Please sign in to continue</h1>' +
+      '<form action="/login" method="post"><input name="email" type="email">' +
+      '<input name="password" type="password"><button>Sign in</button></form>' +
+      '</body></html>',
+  },
+  // A hard 403 that also carries a login form: 403 must still classify as access_denied.
+  "/product/forbidden-with-login": {
+    status: 403,
+    body:
+      '<!doctype html><html><head><title>Forbidden</title></head><body>' +
+      '<h1>Access denied</h1><p>Please sign in to continue.</p>' +
+      '<form action="/login" method="post"><input name="password" type="password"></form>' +
+      '</body></html>',
+  },
+  // A bot challenge with no external script: fully local and deterministic, so
+  // the CAPTCHA scenario never reaches for the internet.
+  "/product/local-captcha": {
+    status: 200,
+    body:
+      '<!doctype html><html><head><title>Check</title></head><body>' +
+      "<h1>Are you a robot?</h1><p>Please complete the security check to continue.</p>" +
+      "</body></html>",
+  },
+  // A login wall served with 200: the store asks for credentials in prose.
+  "/product/login-wall": {
+    status: 200,
+    body:
+      '<!doctype html><html><head><title>Sign in</title></head><body>' +
+      "<h1>Please sign in to view prices</h1>" +
+      '<form action="/login" method="post"><input name="email" type="email">' +
+      '<input name="password" type="password"></form></body></html>',
+  },
+  // A page whose only signal is a password field: no login wording at all.
+  "/product/password-form": {
+    status: 200,
+    body:
+      '<!doctype html><html><head><title>Account</title></head><body>' +
+      "<h1>Account</h1><form action=\"/login\" method=\"post\">" +
+      '<input name="password" type="password"></form></body></html>',
+  },
   "/product/not-found": { status: 404, body: NOT_FOUND_PAGE },
   "/product/rate-limited": { status: 429, body: RATE_LIMITED_PAGE },
+  // Rate limited, with an explicit Retry-After the executor must honour.
+  "/product/rate-limited-retry-after": {
+    status: 429,
+    body: RATE_LIMITED_PAGE,
+    headers: { "retry-after": "120" },
+  },
   "/product/server-error": { status: 503, body: "<html><body><h1>Service unavailable</h1></body></html>" },
   "/product/out-of-stock": { status: 200, body: OUT_OF_STOCK_PAGE },
   "/product/delivery-only": { status: 200, body: DELIVERY_AND_INSTALLMENT_ONLY_PAGE },
@@ -87,10 +144,12 @@ export async function startFixtureServer(): Promise<FixtureServer> {
   let failNextStatus = 0;
   let failNextCount = 0;
   let delivered: FixtureServer["delivered"] = [];
+  let hits: Record<string, number> = {};
 
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     const path = url.pathname;
+    hits[path] = (hits[path] ?? 0) + 1;
 
     // ---- simulated Price Track webhook receiver ------------------------------
     if (req.method === "POST" && path === "/webhooks/price-track") {
@@ -144,10 +203,30 @@ export async function startFixtureServer(): Promise<FixtureServer> {
       return;
     }
 
+    // ---- network interruption fixtures -------------------------------------
+    // The peer accepts the connection and then drops it: no response line is
+    // ever sent, so Chromium reports a connection-level net:: error.
+    if (path === "/product/connection-reset") {
+      req.socket.destroy();
+      return;
+    }
+    // A response that starts and then dies mid-body, with a Content-Length that
+    // is never satisfied. The counterparty is reachable and polite; the
+    // transfer is still a network failure, not a slow page.
+    if (path === "/product/interrupted-response") {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-length": "5000" });
+      res.write("<!doctype html><html><body><main><h1>Partial response</h1>");
+      req.socket.destroy();
+      return;
+    }
+
     // ---- fixture pages ------------------------------------------------------
     const page = PAGES[path];
     if (page) {
-      res.writeHead(page.status, { "content-type": "text/html; charset=utf-8" });
+      res.writeHead(page.status, {
+        "content-type": "text/html; charset=utf-8",
+        ...(page.headers ?? {}),
+      });
       res.end(page.body);
       return;
     }
@@ -169,6 +248,9 @@ export async function startFixtureServer(): Promise<FixtureServer> {
     get delivered() {
       return delivered;
     },
+    get hits() {
+      return hits;
+    },
     setWebhookResponse(status: number, body = JSON.stringify({ received: true })) {
       webhookStatus = status;
       webhookBody = body;
@@ -179,6 +261,7 @@ export async function startFixtureServer(): Promise<FixtureServer> {
     },
     reset() {
       delivered = [];
+      hits = {};
       webhookStatus = 200;
       webhookBody = JSON.stringify({ received: true });
       failNextStatus = 0;

@@ -126,3 +126,48 @@ describe("API runtime configuration remains strict", () => {
     expect(config.migrateOnStart).toBe(true);
   });
 });
+
+describe("P4 scheduling configuration", () => {
+  it("defaults the stagger to 1500ms and accepts an explicit zero", () => {
+    expect(loadConfig(API_ENV).scheduler.staggerMs).toBe(1500);
+    expect(loadConfig({ ...API_ENV, SCHEDULER_STAGGER_MS: "0" }).scheduler.staggerMs).toBe(0);
+    expect(loadConfig({ ...API_ENV, SCHEDULER_STAGGER_MS: "250" }).scheduler.staggerMs).toBe(250);
+  });
+
+  it("rejects a negative, non-numeric or out-of-range stagger", () => {
+    expect(() => loadConfig({ ...API_ENV, SCHEDULER_STAGGER_MS: "-1" })).toThrow(/SCHEDULER_STAGGER_MS/);
+    expect(() => loadConfig({ ...API_ENV, SCHEDULER_STAGGER_MS: "soon" })).toThrow(/SCHEDULER_STAGGER_MS/);
+    expect(() => loadConfig({ ...API_ENV, SCHEDULER_STAGGER_MS: "600001" })).toThrow(/SCHEDULER_STAGGER_MS/);
+  });
+
+  it("treats an empty stagger as the default rather than an error", () => {
+    expect(loadConfig({ ...API_ENV, SCHEDULER_STAGGER_MS: "" }).scheduler.staggerMs).toBe(1500);
+  });
+
+  it("defaults the retry jitter ratio to 0.2 and accepts 0 and 1", () => {
+    expect(loadConfig(API_ENV).execution.retryJitterRatio).toBe(0.2);
+    expect(loadConfig({ ...API_ENV, RETRY_JITTER_RATIO: "0" }).execution.retryJitterRatio).toBe(0);
+    expect(loadConfig({ ...API_ENV, RETRY_JITTER_RATIO: "1" }).execution.retryJitterRatio).toBe(1);
+    expect(loadConfig({ ...API_ENV, RETRY_JITTER_RATIO: "0.35" }).execution.retryJitterRatio).toBe(0.35);
+  });
+
+  it("rejects an out-of-range or non-numeric jitter ratio", () => {
+    expect(() => loadConfig({ ...API_ENV, RETRY_JITTER_RATIO: "-0.1" })).toThrow(/RETRY_JITTER_RATIO/);
+    expect(() => loadConfig({ ...API_ENV, RETRY_JITTER_RATIO: "1.5" })).toThrow(/RETRY_JITTER_RATIO/);
+    expect(() => loadConfig({ ...API_ENV, RETRY_JITTER_RATIO: "lots" })).toThrow(/RETRY_JITTER_RATIO/);
+    expect(() => loadConfig({ ...API_ENV, RETRY_JITTER_RATIO: "Infinity" })).toThrow(/RETRY_JITTER_RATIO/);
+  });
+
+  it("keeps the retry delay band ordered by default", () => {
+    const config = loadConfig(API_ENV);
+    expect(config.execution.retryBaseDelaySeconds).toBe(30);
+    expect(config.execution.retryMaxDelaySeconds).toBe(3600);
+    expect(config.execution.retryMaxAttempts).toBe(3);
+    expect(config.execution.retryMaxDelaySeconds).toBeGreaterThan(config.execution.retryBaseDelaySeconds);
+  });
+
+  it("rejects a retry base delay outside its allowed range", () => {
+    expect(() => loadConfig({ ...API_ENV, RETRY_BASE_DELAY_SECONDS: "0" })).toThrow(/RETRY_BASE_DELAY_SECONDS/);
+    expect(() => loadConfig({ ...API_ENV, RETRY_MAX_ATTEMPTS: "0" })).toThrow(/RETRY_MAX_ATTEMPTS/);
+  });
+});

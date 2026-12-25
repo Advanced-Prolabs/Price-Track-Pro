@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { buildSignatureHeader } from "../../../services/browser-service/src/security/hmac";
+import { createHmac } from "node:crypto";
+import { createServer } from "node:http";
 import { anon, db, makeAdmin, makeUser, watch } from "../../../tests/db/helpers";
 import { runJob, type Extractor, type Job } from "../src/jobs";
 
@@ -10,6 +11,7 @@ beforeEach(async () => { await db.query(`delete from monitoring_jobs`); await db
 afterAll(() => db.end());
 const one = async (sql: string, ...v: unknown[]) => (await db.query(sql, v)).rows[0];
 const rpc = async (fn: string, args: object) => { const r = await ops.client.rpc(fn, args); if (r.error) throw new Error(r.error.message); return r.data; };
+const sign = (key: string, t: number, body: string) => `t=${t},v1=${createHmac("sha256", key).update(`${t}.${body}`).digest("hex")}`;
 const now = () => Math.floor(Date.now() / 1000), never: Extractor = async () => { throw new Error("the store was visited"); };
 /** A store that refuses our checks, with one page that a customer follows. */
 async function store(query = "") {
@@ -19,11 +21,12 @@ async function store(query = "") {
   const u = await makeUser({ plan: "pro" }); await watch(u.id, [listing], null, 5);
   return { id, domain, listing, url, u };
 }
-const connect = async (stores: string[], live = true) => { const c = (await rpc("admin_add_supplier", { p_name: "The analyst", p_basis: "Agreement of 24 December", p_stores: stores, p_reason: "test" })) as { id: string; key: string }; if (live) await rpc("admin_supplier", { p_id: c.id, p_action: "live", p_stores: null, p_reason: "test" }); return c; };
-const post = async (c: { id: string; key: string }, body: object | string, t = now()) => { const b = typeof body === "string" ? body : JSON.stringify(body), r = await anon().rpc("supplier_event", { p_supplier: c.id, p_signature: buildSignatureHeader(c.key, t, b), p_body: b }); if (r.error) throw r.error; return r.data as Answer; };
-const list = async (c: { id: string; key: string }) => { const r = await anon().rpc("supplier_products", { p_supplier: c.id, p_signature: buildSignatureHeader(c.key, now(), "") }); if (r.error) throw r.error; return r.data as Answer & { body: { products: { productId: string; url: string }[]; mode: string } }; };
-/** The message the analyst's service sends (services/browser-service/src/events/payload.ts). */
-const price = (s: { listing: string; url: string }, cents: number, x: object = {}) => ({ eventId: `evt_${Date.now()}_${n++}`, eventType: "price.monitor.result", executionId: "exe_1", monitorId: "mon_1", productId: s.listing, status: "success", observedAt: new Date().toISOString(), trigger: "scheduled", attempt: 1, monitorStatus: "active", productName: null, price: cents / 100, currency: "AUD", availability: "In stock", confidence: 0.95, extractionMethod: "json_ld", priceType: "current", rrp: null, sourceUrl: s.url, ...x });
+/** Staff who read the pages themselves, unless it says otherwise. */
+const connect = async (stores: string[], live = true, p_entry = "manual") => { const c = (await rpc("admin_add_supplier", { p_name: "The analyst", p_basis: "Agreement of 24 December", p_stores: stores, p_entry, p_reason: "test" })) as { id: string; key: string }; if (live) await rpc("admin_supplier", { p_id: c.id, p_action: "live", p_stores: null, p_reason: "test" }); return c; };
+const post = async (c: { id: string; key: string }, body: object | string, t = now()) => { const b = typeof body === "string" ? body : JSON.stringify(body), r = await anon().rpc("supplier_event", { p_supplier: c.id, p_signature: sign(c.key, t, b), p_body: b }); if (r.error) throw r.error; return r.data as Answer; };
+const list = async (c: { id: string; key: string }) => { const r = await anon().rpc("supplier_products", { p_supplier: c.id, p_signature: sign(c.key, now(), "") }); if (r.error) throw r.error; return r.data as Answer & { body: { products: { productId: string; url: string }[]; mode: string } }; };
+/** A price that a staff member read. The extra fields are ones we ignore. */
+const price = (s: { listing: string; url: string }, cents: number, x: object = {}) => ({ eventId: `evt_${Date.now()}_${n++}`, eventType: "price.monitor.result", executionId: "exe_1", monitorId: "mon_1", productId: s.listing, status: "success", observedAt: new Date().toISOString(), trigger: "scheduled", attempt: 1, monitorStatus: "active", productName: null, price: cents / 100, currency: "AUD", availability: "In stock", confidence: 0.95, extractionMethod: "manual", enteredBy: "S-12", priceType: "current", rrp: null, sourceUrl: s.url, ...x });
 /** What the tracker does every half minute. */
 const track = async () => { await db.query(`select private.enqueue_due_checks(50)`); for (;;) { const j = (await db.query(`update monitoring_jobs set status = 'running', attempts = attempts + 1 where id = (select id from monitoring_jobs where status = 'queued' and run_at <= now() limit 1) returning *`)).rows[0] as Job | undefined; if (!j) return; await runJob(db, j, never); } };
 const state = async (l: string) => (await one(`select public.monitoring_state(l) as s from product_listings l where id = $1`, l)).s;
@@ -69,7 +72,7 @@ describe("a supplier's key", () => {
   it("is the only way in, for five minutes a signature", async () => {
     const s = await store(), c = await connect([s.id]), e = price(s, 5000), no = (error: string) => ({ status: 401, body: { error } });
     expect(await post({ ...c, key: "0".repeat(64) }, e)).toEqual(no("signature_mismatch")); expect(await post(c, e, now() - 400)).toEqual(no("clock_or_replay")); expect(await post({ ...c, id: crypto.randomUUID() }, e)).toEqual(no("unknown_connection"));
-    const b = JSON.stringify(e), sig = buildSignatureHeader(c.key, now(), b); for (const [p_signature, p_body] of [[sig, b.replace("50", "10")], ["", b], ["t=1", b]]) expect(((await anon().rpc("supplier_event", { p_supplier: c.id, p_signature, p_body })).data as Answer).status).toBe(401);
+    const b = JSON.stringify(e), sig = sign(c.key, now(), b); for (const [p_signature, p_body] of [[sig, b.replace("50", "10")], ["", b], ["t=1", b]]) expect(((await anon().rpc("supplier_event", { p_supplier: c.id, p_signature, p_body })).data as Answer).status).toBe(401);
     expect((await one(`select count(*)::int as n from supplier_events where supplier_id = $1`, c.id)).n).toBe(0); expect((await one(`select last_refused_why from price_suppliers where id = $1`, c.id)).last_refused_why).toBeTruthy();
   });
   it("records nothing in test mode, and the same message counts once live", async () => {
@@ -92,5 +95,60 @@ describe("a supplier's key", () => {
     const s = await store(), other = await store(), c = await connect([s.id]); expect((await list(c)).body.products.map((p) => p.productId)).toEqual([s.listing]); expect(JSON.stringify((await list(c)).body)).not.toContain(s.u.email);
     await rpc("admin_supplier", { p_id: c.id, p_action: "stores", p_stores: [other.id], p_reason: "test" }); expect((await list(c)).body.products.map((p) => p.productId)).toEqual([other.listing]);
     await db.query(`update monitored_products set status = 'paused' where user_id = $1`, [other.u.id]); expect((await list(c)).body.products).toEqual([]);
+  });
+});
+describe("the two kinds of supplier", () => {
+  const allow = (id: string) => db.query(`update retailer_access_policies set access = 'allowed' where retailer_id = $1`, [id]), auto = { extractionMethod: "json_ld", enteredBy: undefined };
+  it("staff say who read the price, and a program's message is refused there", async () => {
+    const s = await store(), c = await connect([s.id]), no = (reason: string) => ({ status: 422, body: { result: "refused", reason } });
+    for (const enteredBy of [undefined, "", "Jo Smith", "jo@example.com"]) expect(await post(c, price(s, 5000, { enteredBy })), String(enteredBy)).toEqual(no("staff_needed"));
+    expect(await post(c, price(s, 5000, { extractionMethod: "json_ld" }))).toEqual(no("not_by_hand")); expect(await post(c, price(s, 5000, { productId: "practice", ...auto }))).toEqual(no("not_by_hand"));
+    const e = price(s, 5000); expect((await post(c, e)).body).toEqual({ result: "accepted" }); expect(await one(`select entered_by, observed_at from supplier_events where event_id = $1`, e.eventId)).toEqual({ entered_by: "S-12", observed_at: new Date(e.observedAt) });
+  });
+  it("an automated tool gets nothing from a store that refuses automated checks, until its permission is recorded", async () => {
+    const s = await store(), c = await connect([s.id], true, "automated"), held = async () => ((await rpc("admin_supplier_asks", {})) as { held: { supplier_id: string; id: string }[] }).held.filter((h) => h.supplier_id === c.id).map((h) => h.id);
+    expect((await list(c)).body.products).toEqual([]); expect((await post(c, price(s, 5000, auto))).body).toEqual({ result: "refused", reason: "unknown_product" }); expect(await held()).toEqual([s.id]);
+    await db.query(`update retailer_access_policies set access = 'unreviewed' where retailer_id = $1`, [s.id]); expect((await list(c)).body.products).toEqual([]);
+    await allow(s.id); expect((await list(c)).body.products).toHaveLength(1); expect((await post(c, price(s, 5000, auto))).body).toEqual({ result: "accepted" }); expect(await held()).toEqual([]);
+  });
+});
+describe("asking for a price we couldn't get", () => {
+  const got: { body: string; signature: string }[] = [], place = { now: "" }, server = createServer((q, r) => { let b = ""; q.on("data", (d) => (b += d)); q.on("end", () => { if (q.url === place.now) got.push({ body: b, signature: String(q.headers["x-pricetrack-signature"]) }); r.writeHead(q.url!.startsWith("/no") ? 500 : 202).end(); }); });
+  let base = "";
+  beforeAll(async () => { await new Promise<void>((ok) => server.listen(0, "0.0.0.0", ok)); base = `http://${(await one(`select host(inet_client_addr()) as h`)).h}:${(server.address() as { port: number }).port}`; });
+  beforeEach(async () => { got.length = 0; place.now = ""; await db.query(`update price_suppliers set ask_url = null`); });
+  afterAll(() => { server.close(); });
+  // The page only takes a public https address, so a test sets its own directly. Each has its own, because one can arrive after its test.
+  const at = (c: { id: string }, path = "/ask") => { place.now = `${path}/${c.id}`; return db.query(`update price_suppliers set ask_url = $2 where id = $1`, [c.id, base + place.now]); };
+  const round = () => db.query(`select private.enqueue_due_checks(50)`), asked = async (l: string) => (await one(`select count(*)::int as n from supplier_asks where listing_id = $1`, l)).n as number, later = () => db.query(`update supplier_asks set asked_at = asked_at - interval '2 days'`);
+  const arrived = (k: number) => expect.poll(() => got.length, { timeout: 15_000, interval: 200 }).toBe(k);
+  it("sends the product, signed with the connection's key, and takes the answer", async () => {
+    const s = await store(), c = await connect([s.id]); await at(c); await round(); await arrived(1);
+    expect(got[0]!.signature).toBe(sign(c.key, Number(/^t=(\d+)/.exec(got[0]!.signature)?.[1]), got[0]!.body)); const b = JSON.parse(got[0]!.body);
+    expect(b).toEqual({ eventType: "price.request", requestId: expect.stringMatching(/^[0-9a-f-]{36}$/), requestedAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT[\d:]+Z$/), reason: "not_visited", currency: "AUD", productId: s.listing, productName: "Acme Lamp", url: s.url, store: s.domain }); expect(got[0]!.body).not.toContain(s.u.email);
+    expect((await post(c, price(s, 5000))).body).toEqual({ result: "accepted" }); await track(); expect(await state(s.listing)).toBe("active");
+    await expect.poll(async () => { await round(); return (await one(`select status from supplier_asks where id = $1`, b.requestId)).status; }, { timeout: 15_000 }).toBe(202);
+    expect(((await rpc("admin_supplier_asks", {})) as { asks: { id: string; status: number; answer: string }[] }).asks.find((a) => a.id === b.requestId)).toMatchObject({ status: 202, answer: "accepted" });
+  });
+  it("asks again at each later check, and not before", async () => {
+    const s = await store(), c = await connect([s.id]); await at(c, "/no"); await round(); await round(); expect(await asked(s.listing)).toBe(1);
+    await later(); await round(); expect(await asked(s.listing)).toBe(2);
+    await later(); await db.query(`update product_listings set last_status = 'confirmed', last_confirmed_at = now() where id = $1`, [s.listing]); await round(); expect(await asked(s.listing)).toBe(2);
+  });
+  it("where we do visit the store, asks only after a check that found no price", async () => {
+    const s = await store(), c = await connect([s.id], true, "automated"); await at(c); await db.query(`update retailer_access_policies set access = 'allowed' where retailer_id = $1`, [s.id]);
+    const last = (status: string, reason: string | null) => db.query(`update product_listings set last_status = $2::observation_status, last_reason = $3, last_checked_at = now(), next_check_at = now() + interval '1 day' where id = $1`, [s.listing, status, reason]);
+    await last("confirmed", null); await round(); expect(await asked(s.listing)).toBe(0); await last("extraction_failed", "not_found"); await round(); expect(await asked(s.listing)).toBe(0);
+    await last("extraction_failed", "price_not_found"); await round(); expect(await asked(s.listing)).toBe(1); await later(); await db.query(`update product_listings set last_checked_at = now() - interval '3 days' where id = $1`, [s.listing]); await round(); expect(await asked(s.listing)).toBe(1); await last("extraction_failed", "price_not_found"); await round(); expect(await asked(s.listing)).toBe(2);
+  });
+  it("never asks in test mode, without an address, after closing, or an automated tool about a store that refuses", async () => {
+    const s = await store(), test = await connect([s.id], false), none = await connect([s.id]), closed = await connect([s.id]), tool = await connect([s.id], true, "automated"); for (const c of [closed, tool, test]) await at(c); await rpc("admin_supplier", { p_id: closed.id, p_action: "close", p_stores: null, p_reason: "test" });
+    await round(); expect(await asked(s.listing)).toBe(0); expect(none.id).toBeTruthy(); await expect(rpc("admin_supplier_practice", { p_id: none.id, p_reason: "test" })).rejects.toThrow("address_needed");
+    await rpc("admin_supplier_practice", { p_id: test.id, p_reason: "test" }); await arrived(1); expect(JSON.parse(got[0]!.body)).toMatchObject({ productId: "practice", reason: "practice" }); expect(got[0]!.signature).toBe(sign(test.key, Number(/^t=(\d+)/.exec(got[0]!.signature)?.[1]), got[0]!.body));
+  });
+  it("takes only a public https address", async () => {
+    const s = await store(), c = await connect([s.id]), set = (p_url: string) => rpc("admin_supplier_address", { p_id: c.id, p_url, p_reason: "test" });
+    for (const u of ["http://example.com/a", "https://localhost/a", "https://127.0.0.1/a", "https://10.0.0.5:8080/", "https://[::1]/", "https://user:pw@example.com/", "https://box.local/a", "https://db.internal/", "ftp://example.com", "https://example.com/a b"]) await expect(set(u), u).rejects.toThrow("public_address");
+    await set("https://prices.example.com:8443/api/requests?x=1"); expect((await one(`select ask_url from price_suppliers where id = $1`, c.id)).ask_url).toBe("https://prices.example.com:8443/api/requests?x=1"); await set(""); expect((await one(`select ask_url from price_suppliers where id = $1`, c.id)).ask_url).toBeNull();
   });
 });

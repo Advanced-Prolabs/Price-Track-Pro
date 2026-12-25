@@ -172,6 +172,14 @@ export class ExecutionRepository {
    * Claims due queued executions. Same SKIP LOCKED pattern as the scheduler so
    * several executor replicas can run side by side.
    */
+  /** How many executions are running right now, across all workers. */
+  async countRunning(): Promise<number> {
+    const result = await this.db.query<{ count: string }>(
+      "select count(*)::text as count from monitor_executions where status = 'running'",
+    );
+    return Number(result.rows[0]?.count ?? 0);
+  }
+
   async claimDue(batchSize: number, leaseOwner: string, leaseSeconds: number, now: Date): Promise<ExecutionRecord[]> {
     const result = await this.db.query<ExecutionRow>(
       `update monitor_executions e

@@ -17,6 +17,7 @@
     "lint": "eslint . --max-warnings 0",
     "test": "vitest run --project engine --project extractor --project web",
     "test:db": "vitest run --project db --project worker",
+    "test:analyst": "vitest run --project analyst",
     "test:e2e": "pnpm --filter @ptp/web test:e2e",
     "build": "pnpm -r build",
     "measure:store": "tsx scripts/measure-store.ts",

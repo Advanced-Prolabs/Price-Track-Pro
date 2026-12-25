@@ -7,7 +7,15 @@
  * page or on an error screen. Every check here is deterministic and testable.
  */
 
-export type PageKind = "product" | "captcha" | "access_denied" | "not_found" | "rate_limited" | "empty" | "server_error";
+export type PageKind =
+  | "product"
+  | "captcha"
+  | "auth_required"
+  | "access_denied"
+  | "not_found"
+  | "rate_limited"
+  | "empty"
+  | "server_error";
 
 export interface PageSignals {
   httpStatus: number | null;
@@ -52,6 +60,27 @@ const CAPTCHA_TEXT = [
   /confirm you are not a robot/i,
 ];
 
+/**
+ * Login-wall text. A page that says this is asking for credentials, not
+ * refusing them: the distinction decides whether a human needs to sign in
+ * (AUTHENTICATION_REQUIRED) or the store is blocking automated access
+ * (ACCESS_RESTRICTED). Neither is ever worked around.
+ */
+const AUTH_REQUIRED_TEXT = [
+  /sign in to (continue|view|see|access)/i,
+  /please (sign|log) in/i,
+  /you must be (signed|logged) in/i,
+  /log ?in (is )?required/i,
+  /login required/i,
+  /sign in to your account/i,
+  /members? only/i,
+  /session (has )?expired/i,
+  /your session timed out/i,
+];
+
+/** Markup that is a login form rather than an access denial. */
+const AUTH_REQUIRED_MARKUP = /type=["']password["']|<form[^>]+(login|signin|sign-in)|name=["'](username|password|email)["']/i;
+
 const ACCESS_DENIED_TEXT = [
   /access denied/i,
   /permission denied/i,
@@ -84,8 +113,26 @@ export function detectCaptcha(html: string, bodyText: string): { detected: boole
   return { detected: false };
 }
 
+/**
+ * Detects a login wall: HTTP 401, or a page that asks the visitor to sign in
+ * (login form markup or login text). This is not an access denial and not a
+ * challenge — the browser is being asked for credentials only a human has.
+ */
+export function detectAuthRequired(httpStatus: number | null, html: string, bodyText: string): boolean {
+  if (httpStatus === 401) return true;
+  // HTTP 403 is a hard block: the store refuses automated access outright.
+  // Even when the block page carries a login form or "please sign in" text,
+  // that is an access denial, not a request for credentials — a human signing
+  // in would not lift it. 403 must stay ACCESS_RESTRICTED.
+  if (httpStatus === 403) return false;
+  if (AUTH_REQUIRED_TEXT.some((pattern) => pattern.test(bodyText))) return true;
+  // A small page carrying a password form with no product content is a login wall.
+  if (html.length < 6000 && AUTH_REQUIRED_MARKUP.test(html) && bodyText.trim().length < 400) return true;
+  return false;
+}
+
 export function detectAccessDenied(httpStatus: number | null, html: string, bodyText: string): boolean {
-  if (httpStatus === 403 || httpStatus === 401) return true;
+  if (httpStatus === 403) return true;
   if (ACCESS_DENIED_TEXT.some((pattern) => pattern.test(bodyText))) return true;
   // A 200 page that is tiny and says forbidden is a soft block.
   return html.length < 2000 && /forbidden|denied|blocked/i.test(html);
@@ -123,6 +170,9 @@ export function classifyPage(signals: PageSignals): PageClassification {
   }
   if (detectRateLimited(httpStatus, text)) {
     return { kind: "rate_limited", reason: "HTTP 429 or rate-limit text" };
+  }
+  if (detectAuthRequired(httpStatus, html, text)) {
+    return { kind: "auth_required", reason: httpStatus === 401 ? "HTTP 401" : "login wall text or form" };
   }
   if (detectAccessDenied(httpStatus, html, text)) {
     return { kind: "access_denied", reason: httpStatus === 403 ? "HTTP 403" : "access denied text" };

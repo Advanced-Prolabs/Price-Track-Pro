@@ -1,0 +1,15 @@
+# Add this job under 'jobs:' in .github/workflows/ci.yml (the push token here may not edit workflow files).
+jobs:
+  # The analyst's queue and whole path on a plain PostgreSQL (no Docker, no Supabase), with a real Chromium.
+  analyst:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: sudo apt-get update && sudo apt-get install -y postgresql
+      - run: pnpm --filter @ptp/web exec playwright install --with-deps chromium
+      - run: pnpm test:analyst

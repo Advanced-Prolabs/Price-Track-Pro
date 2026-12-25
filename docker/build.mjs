@@ -1,14 +1,14 @@
 // Builds the folder for a Windows computer with Docker Desktop: node docker/build.mjs <output folder>
 // It holds the parts of this repository that the two images are built from, taken from the last commit, and no secrets.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), ".."); if (!process.argv[2]) throw new Error("Say where to put the folder.");
 const out = resolve(process.argv[2]), app = join(out, "app");
 rmSync(out, { recursive: true, force: true }); mkdirSync(app, { recursive: true });
-const PARTS = ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.base.json", ".dockerignore", "patches", "packages", "apps/worker/package.json", "apps/worker/Dockerfile", "apps/worker/src", "apps/extractor/package.json", "apps/extractor/Dockerfile", "apps/extractor/src", "apps/web/package.json", "docker/compose.yaml", "docker/seccomp.json"];
+const PARTS = ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.base.json", ".dockerignore", "patches", "packages", "apps/worker/package.json", "apps/worker/Dockerfile", "apps/worker/src", "apps/extractor/package.json", "apps/extractor/Dockerfile", "apps/extractor/src", "apps/web/package.json", "docker/compose.yaml", "docker/seccomp.json", "docker/GUIDE.md", "docker/start.sh", "docker/stop.sh"];
 // autocrlf would turn the files into Windows ones, which the Linux containers can't all read.
 const tar = execFileSync("git", ["-c", "core.autocrlf=false", "archive", "HEAD", ...PARTS], { cwd: root, maxBuffer: 1e8 });
 execFileSync("tar", ["-xf", "-", "-C", app], { input: tar });
@@ -39,4 +39,6 @@ writeFileSync(join(out, "Read me.txt"), ["Price Track Pro price checker for Dock
   "Prices are checked while the computer is on, awake, signed in and running Docker Desktop. After a restart it carries on by itself.", "Run one price checker: this one, the one from the other zip file, or Render. A second one waits.", "",
   "It visits stores from your internet connection, says that it is Price Track Pro, and stops at a store that refuses.", "The price reader can't reach your home network and never receives the database password.", "The password is kept inside Docker on this computer. To remove it: docker volume rm ptp-checker_database", "",
   "Email and text alerts: put a file named alerts.env in this folder with the same settings Render would have, one NAME=value per line, then start it again.", ""].join("\r\n"));
+// The step-by-step guide and the macOS/Linux start files go next to the Windows ones.
+for (const f of ["GUIDE.md", "start.sh", "stop.sh"]) { copyFileSync(join(app, "docker", f), join(out, f === "GUIDE.md" ? "Step by step.md" : f)); if (f.endsWith(".sh")) chmodSync(join(out, f), 0o755); }
 console.log(`Built ${out}`);
