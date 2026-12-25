@@ -84,7 +84,7 @@ language plpgsql security definer set search_path = '' as $$
 declare l public.product_listings; r public.price_requests; who uuid := auth.uid();
 begin
   if p_reason is null or char_length(trim(p_reason)) not between 1 and 60 then raise exception 'bad_input'; end if;
-  if p_expires < interval '5 minutes' or p_expires > interval '7 days' then raise exception 'bad_input'; end if;
+  if p_expires is null or p_expires < interval '5 minutes' or p_expires > interval '7 days' then raise exception 'bad_input'; end if;
   select * into l from public.product_listings where id = p_listing;
   if l.id is null then raise exception 'not_found'; end if;
   -- A page added by a customer is only ever looked at for that customer.
@@ -121,7 +121,7 @@ begin
       -- A message already read is still delivered after the request has run out of time, and whatever the store's
       -- rules say about visiting: the page is not opened again for it.
       and (r.delivery is not null
-        or (r.expires_at is null or r.expires_at > now()) and ap.access in ('allowed', 'unreviewed') and (ap.blocked_until is null or ap.blocked_until < now())))
+        or (r.expires_at is null or r.expires_at > now()) and ap.access in ('allowed', 'unreviewed') and (ap.blocked_until is null or ap.blocked_until < now()))
     order by coalesce(r.next_attempt_at, r.scheduled_at), r.created_at
     limit greatest(coalesce(p_limit, 1), 1)
     for update of r skip locked)
@@ -187,14 +187,15 @@ begin
   return n;
 end $$;
 
-do $$ declare f record; begin
-  for f in select p.oid::regprocedure as sig, p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname = 'private' and p.proname in ('claim_price_requests', 'recover_price_requests', 'queue_price_requests', 'supplier_for', 'supplier_key') loop
-    execute format('revoke execute on function %s from public, anon, authenticated', f.sig);
-  end loop;
-  foreach f in array array['private.claim_price_requests(text, integer, integer)', 'private.recover_price_requests()', 'private.queue_price_requests(integer)',
-      'private.supplier_for(uuid)', 'private.supplier_key(uuid)'] loop
-    execute format('grant execute on function %s to service_role', f::regprocedure);
-  end loop;
-end $$;
+/* Only the tracker may call these. No customer, no anonymous caller, and never a browser. */
+revoke execute on function private.claim_price_requests(text, integer, integer) from public, anon, authenticated;
+revoke execute on function private.recover_price_requests() from public, anon, authenticated;
+revoke execute on function private.queue_price_requests(integer) from public, anon, authenticated;
+revoke execute on function private.supplier_for(uuid) from public, anon, authenticated;
+revoke execute on function private.supplier_key(uuid) from public, anon, authenticated;
+grant execute on function private.claim_price_requests(text, integer, integer) to service_role;
+grant execute on function private.recover_price_requests() to service_role;
+grant execute on function private.queue_price_requests(integer) to service_role;
+grant execute on function private.supplier_for(uuid) to service_role;
+grant execute on function private.supplier_key(uuid) to service_role;
 notify pgrst, 'reload schema';
