@@ -22,22 +22,20 @@ You need Node 22, pnpm 10 and Docker.
 
 ```bash
 pnpm install
-node scripts/our-database.mjs start # local Supabase; prints the keys
+pnpm db:start                       # local Supabase; prints the keys
 cp .env.example apps/web/.env.local # fill in the website block
 pnpm dev:web
 ```
 
 `pnpm test:e2e` starts everything, with two made-up shops in place of real stores.
 
-The local database and GitHub's checks load only the files named in `supabase/our-migrations.txt`. Add each new database file to that list. The repository also holds files for the analyst's app, which has its own database. They are left out, so the checks say nothing about them. `pnpm db:start` and `pnpm db:reset` load every file, so don't use them here.
-
 ## Checks
 
 ```bash
 pnpm typecheck
 pnpm test       # engine, extractor, website
-pnpm test:db    # database rules and tracker; needs the local database above
-pnpm test:e2e   # full journeys in a browser; needs the local database above
+pnpm test:db    # database rules and tracker; needs db:start
+pnpm test:e2e   # full journeys in a browser; needs db:start
 pnpm measure:store https://www.store.com.au/product/a https://www.store.com.au/product/b
                 # reads real pages politely and reports what it found; check the store's terms first
 ```
