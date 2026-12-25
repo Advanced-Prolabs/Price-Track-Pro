@@ -4,10 +4,15 @@
 -- Nothing in this file opens a shop or holds a price. An accepted result goes back through the same supplier path as
 -- every other price, so it passes the same checks.
 
-create type public.price_request_status as enum
-  ('pending', 'processing', 'retry_scheduled', 'completed', 'failed', 'unsupported', 'expired');
+-- Safe to run again: an earlier attempt that stopped half way may have left the type, the table or some functions behind.
+do $$ begin
+  -- A type left by a run that stopped before the table existed has nothing using it, and may have the wrong values.
+  if to_regclass('public.price_requests') is null then drop type if exists public.price_request_status; end if;
+  create type public.price_request_status as enum
+    ('pending', 'processing', 'retry_scheduled', 'completed', 'failed', 'unsupported', 'expired');
+exception when duplicate_object then null; end $$;
 
-create table public.price_requests (
+create table if not exists public.price_requests (
   id uuid primary key default gen_random_uuid(),
   -- What to look at. One of the pages a customer follows.
   listing_id uuid not null references public.product_listings on delete cascade,
@@ -50,14 +55,15 @@ create table public.price_requests (
   completed_at timestamptz
 );
 -- One live request per page and reason: a second request for the same thing is answered with the one already there.
-create unique index one_live_price_request on public.price_requests (listing_id, reason)
+create unique index if not exists one_live_price_request on public.price_requests (listing_id, reason)
   where status in ('pending', 'processing', 'retry_scheduled');
-create index price_requests_due on public.price_requests (coalesce(next_attempt_at, scheduled_at))
+create index if not exists price_requests_due on public.price_requests (coalesce(next_attempt_at, scheduled_at))
   where status in ('pending', 'retry_scheduled');
-create index price_requests_leased on public.price_requests (lease_expires_at) where status = 'processing';
-create index price_requests_retailer on public.price_requests (retailer_id, status);
-create index price_requests_listing on public.price_requests (listing_id, created_at desc);
-create index price_requests_events on public.price_requests (event_id) where event_id is not null;
+create index if not exists price_requests_leased on public.price_requests (lease_expires_at) where status = 'processing';
+create index if not exists price_requests_retailer on public.price_requests (retailer_id, status);
+create index if not exists price_requests_listing on public.price_requests (listing_id, created_at desc);
+create index if not exists price_requests_events on public.price_requests (event_id) where event_id is not null;
+drop trigger if exists touch on public.price_requests;
 create trigger touch before update on public.price_requests for each row execute function private.touch();
 
 alter table public.price_requests enable row level security;
@@ -70,16 +76,16 @@ insert into public.system_settings (key, value, description)
   on conflict (key) do nothing;
 
 /* The supplier connection that covers a store, if there is one. The worker sends the answer through this connection. */
-create function private.supplier_for(p_retailer uuid) returns uuid language sql stable security definer set search_path = '' as $$
+create or replace function private.supplier_for(p_retailer uuid) returns uuid language sql stable security definer set search_path = '' as $$
   select d.supplier_id from public.data_sources d join public.price_suppliers s on s.id = d.supplier_id and s.closed_at is null
   where d.retailer_id = p_retailer and d.supplier_id is not null limit 1 $$;
 
 /* The key that signs a message from this connection. Never sent to a browser: only the tracker asks for it. */
-create function private.supplier_key(p_supplier uuid) returns text language sql stable security definer set search_path = '' as $$
+create or replace function private.supplier_key(p_supplier uuid) returns text language sql stable security definer set search_path = '' as $$
   select secret from private.price_supplier_keys where supplier_id = p_supplier $$;
 
 /* Asks for one look at a page. A request that is already waiting is handed back instead of a second one. */
-create function public.request_price(p_listing uuid, p_reason text default 'scheduled', p_expires interval default interval '6 hours') returns public.price_requests
+create or replace function public.request_price(p_listing uuid, p_reason text default 'scheduled', p_expires interval default interval '6 hours') returns public.price_requests
 language plpgsql security definer set search_path = '' as $$
 declare l public.product_listings; r public.price_requests; who uuid := auth.uid();
 begin
@@ -106,7 +112,7 @@ grant execute on function public.request_price(uuid, text, interval) to authenti
 
 /* Takes waiting requests, one worker at a time. A request another worker holds is skipped, not waited for.
    A request whose message is already written is taken for delivery only: the page is not looked at again. */
-create function private.claim_price_requests(p_worker text, p_lease_seconds int, p_limit int) returns setof public.price_requests
+create or replace function private.claim_price_requests(p_worker text, p_lease_seconds int, p_limit int) returns setof public.price_requests
 language plpgsql security definer set search_path = '' as $$
 begin
   if coalesce(p_worker, '') = '' then raise exception 'bad_input'; end if;
@@ -138,7 +144,7 @@ end $$;
 
 /* Gives back requests whose worker stopped answering, closes the ones nobody may look at any more, and ends the ones
    that have been tried often enough. */
-create function private.recover_price_requests() returns int language plpgsql security definer set search_path = '' as $$
+create or replace function private.recover_price_requests() returns int language plpgsql security definer set search_path = '' as $$
 declare n int;
 begin
   update public.price_requests
@@ -164,7 +170,7 @@ begin
 end $$;
 
 /* Queues pages that are due and are covered by a supplier connection. Off unless an administrator turns it on. */
-create function private.queue_price_requests(p_max int default 200) returns int language plpgsql security definer set search_path = '' as $$
+create or replace function private.queue_price_requests(p_max int default 200) returns int language plpgsql security definer set search_path = '' as $$
 declare n int;
 begin
   if private.setting('analyst_enabled', 'false') <> 'true' or private.setting('monitoring_enabled', 'true') <> 'true' then return 0; end if;
