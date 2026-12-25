@@ -24,7 +24,7 @@ export async function looksElsewhere(db: pg.Pool, listing: string): Promise<stri
  * For each followed page that can't be read: follows the same model where it is already known, and otherwise looks it up in
  * the page lists of stores that allow our checks. A page found that way is opened once, as an ordinary visit, to be sure.
  */
-export async function lookElsewhere(c: pg.PoolClient): Promise<{ followed: number; lists: number; pages: number } | null> {
+export async function lookElsewhere(c: Db): Promise<{ followed: number; lists: number; pages: number } | null> {
   if (!(await installed(c)) || !(await c.query(`select private.elsewhere_on() as ok`)).rows[0].ok) return null;
   const followed = (await c.query(`select private.follow_elsewhere() as n`)).rows[0].n as number; let lists = 0, pages = 0;
   const due = (await c.query(`select ${COLUMNS} from private.closed_pages() l join retailers r on r.id = l.retailer_id left join products p on p.id = l.product_id
@@ -55,6 +55,9 @@ export async function lookElsewhere(c: pg.PoolClient): Promise<{ followed: numbe
       and not exists (select 1 from monitoring_jobs j where j.kind = 'catalogue' and j.retailer_id = r.id and j.status in ('queued', 'running')) order by s.next_at nulls first, ra.adapter_id = 'generic' limit 20`)).rowCount ?? 0;
   return followed || lists || pages ? { followed, lists, pages } : null;
 }
+
+/** One round of the above. The schedule queues it while somebody follows a page that can't be read. */
+export async function runElsewhere(db: pg.Pool, job: Job): Promise<void> { await lookElsewhere(db); await db.query(`update monitoring_jobs set status = 'succeeded', finished_at = now(), locked_until = null where id = $1 and status = 'running'`, [job.id]); }
 
 /** Reads a store's published list of product pages. A refusal is an answer: it is tried again in a month. */
 export async function runCatalogue(db: pg.Pool, job: Job, download?: Downloader): Promise<void> {

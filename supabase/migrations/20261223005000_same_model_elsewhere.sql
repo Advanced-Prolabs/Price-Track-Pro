@@ -2,7 +2,7 @@
 -- Those stores publish lists of their pages (sitemaps) for automated visitors. The refused store is never opened for this.
 
 alter table public.monitoring_jobs drop constraint monitoring_jobs_kind_check;
-alter table public.monitoring_jobs add constraint monitoring_jobs_kind_check check (kind in ('preview', 'monitor', 'recheck', 'discover', 'adapter_test', 'human', 'feed', 'diagnose', 'research', 'catalogue', 'same_model'));
+alter table public.monitoring_jobs add constraint monitoring_jobs_kind_check check (kind in ('preview', 'monitor', 'recheck', 'discover', 'adapter_test', 'human', 'feed', 'diagnose', 'research', 'catalogue', 'same_model', 'elsewhere'));
 
 -- The product addresses that a store publishes, and when its list was read.
 create table public.store_catalogues (retailer_id uuid primary key references public.retailers on delete cascade, read_at timestamptz, next_at timestamptz not null default now(), pages int not null default 0, error text);
@@ -88,6 +88,21 @@ do $$ declare src text := replace(pg_get_functiondef('private.browser_maintenanc
   execute replace(src, E'\nbegin\n', E'\nbegin\n  delete from public.monitoring_jobs where kind in (''catalogue'', ''same_model'') and status in (''succeeded'', ''cancelled'') and finished_at < now() - interval ''14 days'';\n');
 end $$;
 
-revoke execute on function private.elsewhere_on(), private.closed_pages(), private.follow_elsewhere(), private.remember_unwanted() from public, anon, authenticated;
-grant execute on function private.elsewhere_on(), private.closed_pages(), private.follow_elsewhere() to service_role;
+/* Queues one round of looking elsewhere, while somebody needs it and the tracker that runs now can do it. A finished round leaves no line behind. */
+create function private.queue_elsewhere() returns void language plpgsql security definer set search_path = '' as $$
+begin
+  delete from public.monitoring_jobs where kind = 'elsewhere' and (status in ('succeeded', 'cancelled') or finished_at < now() - interval '1 day');
+  insert into public.monitoring_jobs (kind, priority, max_attempts) select 'elsewhere', 20, 1
+    where private.elsewhere_on() and not exists (select 1 from public.monitoring_jobs where kind = 'elsewhere' and status in ('queued', 'running'))
+      and exists (select 1 from public.worker_heartbeats where kind = 'tracker' and last_seen_at > now() - interval '2 minutes' and stats -> 'features' ? 'elsewhere')
+      and exists (select 1 from private.closed_pages());
+end $$;
+/* The tracker already asks for due checks every half minute, so this work is queued at the same time. */
+do $$ declare src text := replace(pg_get_functiondef('private.enqueue_due_checks(integer)'::regprocedure), chr(13), ''); begin
+  if strpos(src, E'\n  return n;\nend') = 0 then raise exception 'Unexpected version of enqueue_due_checks'; end if;
+  execute replace(src, E'\n  return n;\nend', E'\n  perform private.queue_elsewhere();\n  perform private.enqueue_research(20);\n  return n;\nend');
+end $$;
+
+revoke execute on function private.queue_elsewhere(), private.elsewhere_on(), private.closed_pages(), private.follow_elsewhere(), private.remember_unwanted() from public, anon, authenticated;
+grant execute on function private.queue_elsewhere(), private.elsewhere_on(), private.closed_pages(), private.follow_elsewhere() to service_role;
 notify pgrst, 'reload schema';

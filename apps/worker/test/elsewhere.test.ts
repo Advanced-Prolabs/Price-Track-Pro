@@ -4,6 +4,7 @@ import { db, makeUser, watch } from "../../../tests/db/helpers";
 import { lookElsewhere } from "../src/elsewhere";
 import { runJob, type Extractor, type Job } from "../src/jobs";
 import type { Downloader } from "../src/sources";
+import { Turn } from "../src/turn";
 
 type U = Awaited<ReturnType<typeof makeUser>>;
 let u: U, n = 0; const opened: string[] = [], read: string[] = [];
@@ -50,5 +51,12 @@ describe("the same model elsewhere", () => {
     await db.query(`update system_settings set value = 'false' where key = 'elsewhere_enabled'`); try { expect(await look()).toBeNull(); expect(await followed(c)).toEqual([]); } finally { await db.query(`update system_settings set value = 'true' where key = 'elsewhere_enabled'`); }
     await look(); const f = await followed(c); expect(f).toHaveLength(Math.min(3, cap - 1)); expect(Math.min(...f.map((x) => x.current_cents))).toBe(5000 - cap - 2);
     expect((await small.client.from("unwanted_stores").select("*")).error).not.toBeNull(); expect((await small.client.from("same_model_pages").select("url")).data).toEqual([]);
+  });
+  it("is queued with the ordinary schedule, once at a time, and only for a tracker that can do it", async () => {
+    const c = await closed(), s = await store(), p = (await one(`insert into products (name) values ('Known') returning id`)).id, due = () => db.query(`select private.enqueue_due_checks(0)`), waiting = async () => (await one(`select count(*)::int as n from monitoring_jobs where kind = 'elsewhere' and status = 'queued'`)).n;
+    await db.query(`update product_listings set product_id = $2 where id = $1`, [c.listing, p]); await db.query(`insert into product_listings (retailer_id, product_id, url, current_cents, currency, last_status, last_confirmed_at, match_status) values ($1, $2, $3, 119800, 'AUD', 'confirmed', now(), 'matched')`, [s.id, p, `https://${s.domain}/p/1`]);
+    await db.query(`delete from worker_heartbeats`); await db.query(`insert into worker_heartbeats values ('old', 'tracker', 'docker', now(), now(), '{"features": ["diagnose"]}')`); await due(); expect(await waiting()).toBe(0); await db.query(`delete from worker_heartbeats`);
+    const t = new Turn(db, "new"); try { await t.renew("docker", { features: ["diagnose"] }); expect((await one(`select stats from worker_heartbeats`)).stats).toMatchObject({ features: ["diagnose", "elsewhere"], search: null }); await due(); await due(); expect(await waiting()).toBe(1); } finally { await t.release(); }
+    await run("elsewhere", never); expect(await followed(c)).toEqual([{ retailer_id: s.id, current_cents: 119800, auto: true }]); expect(await one(`select status from monitoring_jobs where kind = 'elsewhere'`)).toEqual({ status: "succeeded" }); await due(); expect(await one(`select count(*)::int as n from monitoring_jobs where kind = 'elsewhere'`)).toEqual({ n: 0 });
   });
 });

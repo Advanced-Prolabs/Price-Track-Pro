@@ -59,3 +59,7 @@ export function findProductData(answers: { url: string; body: unknown }[], produ
   }
   const rank = ["price", "gtin", "sku", "name", "stock"]; return out.sort((x, y) => rank.indexOf(x.field) - rank.indexOf(y.field)).slice(0, 40);
 }
+
+// Finding a price without opening the store: search results, and the page lists that other stores publish.
+export * from "./research";
+export * from "./catalogue";
