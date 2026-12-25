@@ -1,0 +1,30 @@
+# The database files that make up Price Track Pro's own database, one name on each line.
+# Add each new one here. The checks load these and nothing else, so a file that isn't named here is not tested.
+20261222000100_accounts_and_billing.sql
+20261222000200_catalogue_and_monitoring.sql
+20261222000300_functions.sql
+20261222000400_access.sql
+20261222000500_reference_data.sql
+20261222000600_enforce_two_step.sql
+20261222000700_opt_out_retention.sql
+20261222001100_admin_customers.sql
+20261222001200_admin_commercial.sql
+20261222001300_admin_operations.sql
+20261222001400_admin_system.sql
+20261222001500_business_details.sql
+20261222002000_billing.sql
+20261222002100_hold_jbhifi.sql
+20261222002200_temporary_password.sql
+20261222002300_owner_control.sql
+20261222002400_add_users.sql
+20261222003000_browser_intelligence.sql
+20261222004000_view_as_user.sql
+20261222005000_track_any_link.sql
+20261222005100_price_sources.sql
+20261222005200_staff_notes_and_waiting.sql
+20261222005300_store_conditions.sql
+20261222005400_browser_diagnostics.sql
+20261223001000_assisted_capture.sql
+20261223003000_remove_capture.sql
+20261224001000_price_suppliers.sql
+20261225000500_ask_suppliers.sql

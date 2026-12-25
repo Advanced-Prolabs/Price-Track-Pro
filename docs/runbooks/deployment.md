@@ -4,7 +4,7 @@ Staging and production each get their own Supabase project, Vercel environment a
 
 ## 1. Supabase
 
-1. `pnpm supabase link --project-ref <ref>`, then `pnpm supabase db push`.
+1. `pnpm supabase link --project-ref <ref>`, then run each new file named in `supabase/our-migrations.txt` in the SQL Editor. Don't use `pnpm supabase db push`: it also installs the files of the analyst's app.
 2. Authentication settings:
    - Site URL: the website address. Redirect URLs: `<website>/auth/confirm**`.
    - Confirm email on. Minimum password length 10. Leaked password check on (Pro plan).
@@ -49,6 +49,12 @@ Then open `/admin`. We recommend turning on two-step sign-in under My sign-in th
 
 ## Connecting an outside price supplier
 Install the database file first, then the website. In the admin area open Browser intelligence, Price suppliers, and make the connection. Give the address and the key to the supplier by separate private routes: the key is shown once. They run `node scripts/price-feed/price-feed.mjs test`, `practice` and `products`. Set the connection live only after those work. Close stops it at once and for good. A replaced key keeps working for 24 hours for what they send. Requests we send are signed with the new key at once. For prices that people type in, choose Entered by staff, and enter their address under Where we ask. Never choose it for a tool that reads pages by itself. The written reason must be a right to use the prices: a supplier that copies pages from a store that refused us isn't a permitted source.
+
+## Database files in the checks
+
+GitHub's checks load only the files named in `supabase/our-migrations.txt`. Add each new database file to that list, or it won't be loaded. The repository also holds files for the analyst's app, which has its own database. They are left out, so the checks say nothing about them. Don't run them on the live database.
+
+To test on your own computer, use `node scripts/our-database.mjs start`, or `reset` to begin again. `pnpm db:start` and `pnpm db:reset` load every file.
 
 ## Rolling back
 
