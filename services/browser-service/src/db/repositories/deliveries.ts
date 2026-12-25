@@ -438,25 +438,54 @@ export class DeliveryRepository {
    *
    * A pending event with no attempt row can only happen if a process died
    * between writing the event and writing its first attempt. Backfill closes
-   * that window. The destination kind is taken from the most recent attempt for
-   * the event when there is one, so recovery does not change the contract an
-   * in-flight event was being delivered under.
+   * that window.
+   *
+   * Where the recovered attempt is sent is decided by the caller, not by this
+   * repository. The repository has no configuration and cannot tell whether a
+   * trusted receiver is configured, so the destination resolution that decides
+   * where an event is allowed to go lives with the application layer
+   * (`events/destination.ts`, via `resolveDestination`). `configured` carries
+   * that decision:
+   *
+   *   * When a trusted receiver (Price Track) is configured, every recovered
+   *     attempt targets it. A monitor's callbackUrl is never substituted for the
+   *     trusted destination, so a recovered event cannot be redirected to a URL
+   *     a caller registered.
+   *   * When no receiver is configured, the most recent attempt's destination is
+   *     used when there was one, so recovery does not change the contract an
+   *     in-flight event was being delivered under; otherwise the monitor's
+   *     callbackUrl over the generic contract.
+   *
+   * `eventTypes` restricts recovery to event types the configured destination
+   * can actually accept: recovering an attempt for a type the receiver would
+   * refuse would only dead-letter it.
    */
-  async backfillMissingAttempts(now: Date): Promise<number> {
+  async backfillMissingAttempts(
+    now: Date,
+    options: { configured?: { kind: DestinationKind; callbackUrl: string } | null; eventTypes?: readonly string[] | null } = {},
+  ): Promise<number> {
+    const configured = options.configured ?? null;
+    const eventTypes = options.eventTypes ?? null;
     const result = await this.db.query(
       `insert into webhook_deliveries
          (event_id, callback_url, attempt, status, scheduled_at, destination_kind, idempotency_key)
-       select e.id, m.callback_url,
+       select e.id,
+              coalesce($2::text,
+                       (select d.callback_url from webhook_deliveries d where d.event_id = e.id order by d.attempt desc limit 1),
+                       m.callback_url),
               coalesce((select max(d.attempt) from webhook_deliveries d where d.event_id = e.id), 0) + 1,
               'pending', $1,
-              coalesce((select d.destination_kind from webhook_deliveries d where d.event_id = e.id order by d.attempt desc limit 1), 'generic'),
+              coalesce($3::text,
+                       (select d.destination_kind from webhook_deliveries d where d.event_id = e.id order by d.attempt desc limit 1),
+                       'generic'),
               e.idempotency_key
          from outbound_events e
          join monitor_jobs m on m.id = e.monitor_id
         where e.delivery_status = 'pending'
+          and ($4::text[] is null or e.event_type = any($4::text[]))
           and not exists (select 1 from webhook_deliveries d where d.event_id = e.id and d.status = 'pending')
        on conflict (event_id, attempt) do nothing`,
-      [now],
+      [now, configured ? configured.callbackUrl : null, configured ? configured.kind : null, eventTypes ? [...eventTypes] : null],
     );
     return result.rowCount ?? 0;
   }

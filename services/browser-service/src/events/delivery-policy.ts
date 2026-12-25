@@ -112,7 +112,17 @@ export function parseAcknowledgement(
   if (responseStatus === null) return { kind: "invalid", reason: "no_response" };
 
   const isSuccess = responseStatus >= 200 && responseStatus < 300;
-  if (!isSuccess) return { kind: "invalid", reason: `http_${responseStatus}` };
+  if (!isSuccess) {
+    // The Price Track receiver answers a refusal with a non-2xx status and a
+    // body that says why (`422 {result: "refused", reason: "wrong_page"}`).
+    // The reason is kept so the failure is auditable and replayable with the
+    // cause known, rather than collapsed into "http_422".
+    const refusal = parseJsonObject(responseBody);
+    if (refusal && str(refusal.result) === "refused") {
+      return { kind: "refused", result: "refused", reason: str(refusal.reason) ?? `http_${responseStatus}` };
+    }
+    return { kind: "invalid", reason: `http_${responseStatus}` };
+  }
 
   if (destinationKind === "generic") {
     return { kind: "accepted" };

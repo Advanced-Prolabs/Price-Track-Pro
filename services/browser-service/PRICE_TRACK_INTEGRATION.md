@@ -54,11 +54,20 @@ content-type: application/json
 Defined in `src/events/payload.ts`. Every payload carries `schemaVersion`
 (currently `1`) and a stable `idempotencyKey` (`"<eventType>:<executionId>"`).
 
-| Event type | When | Delivered to Price Track? |
-|---|---|---|
-| `price.monitor.result` | Once per execution (feed confirmation) | **Yes** — this is the only type the receiver accepts |
-| `price.monitor.changed` | Only when the observation differs from the previous one for that monitor (price and/or availability) | **No** — receiver answers `unknown_event_type`; currently no delivery attempt is created |
-| `price.monitor.intervention` | When an execution puts the monitor into human intervention | **No** — same reason |
+| Event type | When | Delivered to Price Track? | Receiver answer |
+|---|---|---|---|
+| `price.monitor.result` | Once per execution (feed confirmation) | **Yes** | `200 {result:"accepted"\|"checked"\|"noted"}` |
+| `price.monitor.changed` | Only when the observation differs from the previous one for that monitor (price and/or availability) | **Yes** | `200 {result:"noted", reason:"change_noted"}` — kept in `supplier_events`, never writes a feed or a price |
+| `price.monitor.intervention` | When an execution puts the monitor into human intervention | **Yes** | `200 {result:"noted", reason:"intervention_noted"}` — same |
+
+The receiver accepts all three types as of
+`supabase/migrations/20261225001000_supplier_event_types.sql`. A change or an
+intervention carries no price: it is acknowledged as `noted` and recorded in
+`public.supplier_events` against the product it is about, so nothing is silently
+lost, and it never touches `source_items`, `data_sources` or `product_listings`.
+An unknown event type still answers `400 unknown_event_type`, which is a permanent
+refusal — so `supportsEventType()` refuses to create a delivery attempt for a type
+the configured receiver would reject.
 
 Change detection lives in `detectChange()`: price or currency differs, or
 availability differs case-insensitively. An unchanged observation emits **no**
@@ -193,22 +202,43 @@ set. Otherwise events go to the monitor's `callbackUrl` over the generic contrac
 
 ## Main Price Track changes required
 
-1. **Accept `price.monitor.changed`.** Currently `400 unknown_event_type`. Until
-   the receiver accepts it, the sender creates no delivery attempt for that type —
-   the event is persisted and pullable but not delivered.
-2. **Accept `price.monitor.intervention`.** Same situation. This is the event an
-   operator needs; today it never reaches Price Track over this contract.
-3. **Expose the outcome to operators.** `supplier_events.result` records
-   `accepted/checked/noted/refused`, but there is no surface that shows a
-   `price.monitor.changed` decision or an intervention. That is a main-app change.
+**None outstanding.** `price.monitor.changed` and `price.monitor.intervention` are
+accepted by `public.supplier_event` as of
+`supabase/migrations/20261225001000_supplier_event_types.sql` (acknowledged
+`200 {result:"noted"}`, recorded in `supplier_events`, no price written).
 
-## Remaining work (not done)
+**Still a main-app follow-up (not a blocker):** `supplier_events.result` records
+`accepted/checked/noted/refused`, but there is no operator surface that shows a
+`price.monitor.changed` decision or an intervention, or the new
+`change_noted`/`intervention_noted` reasons. Reading them is a main-app UI change.
 
-- `test/integration/event-delivery.test.ts` — the mandated 25-scenario suite
-  against real PostgreSQL, a real local HTTP receiver, real leases and the real
-  retry worker. **Not written.**
-- Unit tests for schema validation, idempotency, retry classification, state
-  transitions, ownership and destination validation. **Not written.**
-- No proof that the sender has ever talked to a running Price Track instance.
-- No test that the generic (non-Price-Track) delivery path still works after the
-  notifier rewrite; only `execution-pipeline.test.ts` (23 tests) was re-run.
+## Verified by tests
+
+- `test/integration/event-delivery.test.ts` — 44 scenarios against real
+  PostgreSQL, a real local HTTP receiver speaking the supplier contract, real
+  leases and the real retry worker. Covers event creation, signed delivery,
+  acknowledgement parsing, retry/backoff/Retry-After, leases and recovery
+  (including destination-aware backfill), duplicates and replay, owner isolation,
+  changed/intervention events and queue visibility.
+- `test/unit/` — 218 tests, including `computeRetryDelayMs` boundaries, jitter,
+  Retry-After and permanent-failure handling.
+- Receiver semantics verified against a real PostgreSQL database: both new event
+  types are persisted, deduplicated on `(supplier_id, event_id)` and write no feed
+  or price; an unknown type still answers `400 unknown_event_type`.
+
+## Retry numbering (one convention)
+
+`computeRetryDelayMs({ attempt })` takes the **ordinal of the retry being
+scheduled** (1 = the first retry). With `WEBHOOK_BASE_DELAY_SECONDS=30`:
+
+| Retry | Delay |
+|---|---:|
+| 1st | 30 s |
+| 2nd | 60 s |
+| 3rd | 120 s |
+| 4th | 240 s |
+
+`WebhookNotifier` passes the attempt that just failed (`delivery.attempt`), so
+attempt 1 → retry 1 → 30 s. The executor passes `attempt + 1` for the same reason
+(its `attempt` counts retries already made). Both paths therefore compute the same
+delay for equivalent retry states.

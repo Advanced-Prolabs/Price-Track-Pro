@@ -173,8 +173,13 @@ export class EventRepository {
         `select sequence from outbound_events where id = $1 and owner_id = $2`,
         [options.after, options.ownerId],
       );
-      if (cursor.rows[0]) afterSequence = cursor.rows[0].sequence;
-      else afterSequence = "-1"; // Unknown or foreign cursor: return nothing rather than everything.
+      const row = cursor.rows[0];
+      // An unknown or foreign cursor is refused rather than treated as "from the
+      // beginning": answering with another owner's events would disclose that
+      // they exist, and answering with a sequence from the caller's own events
+      // would make a foreign id indistinguishable from no cursor at all.
+      if (!row) return [];
+      afterSequence = row.sequence;
     }
     const params: unknown[] = [afterSequence, options.ownerId];
     const clauses: string[] = ["sequence > $1", "owner_id = $2"];

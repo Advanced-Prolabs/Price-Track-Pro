@@ -40,13 +40,21 @@ export interface DeliveryDestination {
 /**
  * Event types the Price Track supplier receiver understands.
  *
- * Its contract is a price feed: `price.monitor.result` is accepted and
- * recorded; anything else answers 400 `unknown_event_type`, which is a
- * permanent refusal. The other two event types this service emits are
- * therefore not delivered to that receiver until it accepts them — see
- * PRICE_TRACK_INTEGRATION.md, "Main Price Track changes required".
+ * `price.monitor.result` carries an observation and is validated and recorded.
+ * `price.monitor.changed` and `price.monitor.intervention` carry no price: the
+ * receiver acknowledges them as `noted` and records them against the supplier's
+ * event ledger so a change or an intervention is never silently lost
+ * (supabase/migrations/20261225001000_supplier_event_types.sql).
+ *
+ * Anything else this service might emit in future answers 400
+ * `unknown_event_type`, which is a permanent refusal, so an unknown type gets
+ * no delivery attempt rather than a guaranteed rejection.
  */
-const PRICE_TRACK_SUPPORTED_EVENT_TYPES: ReadonlySet<string> = new Set(["price.monitor.result"]);
+const PRICE_TRACK_SUPPORTED_EVENT_TYPES: ReadonlySet<string> = new Set([
+  "price.monitor.result",
+  "price.monitor.changed",
+  "price.monitor.intervention",
+]);
 
 /** Whether a destination can accept this event type at all. */
 export function supportsEventType(kind: DestinationKind, eventType: string): boolean {
@@ -95,6 +103,22 @@ export function planDelivery(
 export function deliverableEventTypes(config: AppConfig): string[] {
   if (config.priceTrack.enabled) return allEventTypes().filter((type) => supportsEventType("price_track", type));
   return allEventTypes();
+}
+
+/**
+ * The destination the operator configured, as opposed to one a caller supplied.
+ *
+ * Recovery sweeps need this. A recovered attempt must be sent where the
+ * operator configured events to go — never where a caller asked — and the
+ * repository has no configuration, so it cannot work this out itself. When no
+ * receiver is configured there is no operator destination and this returns
+ * null, which tells the sweep to fall back to the contract recorded on the
+ * event's most recent attempt.
+ */
+export function configuredDestination(config: AppConfig): { kind: DestinationKind; callbackUrl: string } | null {
+  if (!config.priceTrack.enabled) return null;
+  // The URL is resolved from configuration at send time; this is the stored marker.
+  return { kind: "price_track", callbackUrl: "price_track://configured" };
 }
 
 export interface DestinationInput {

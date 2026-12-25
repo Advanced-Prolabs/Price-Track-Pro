@@ -19,6 +19,7 @@ import { Executor } from "./scheduler/executor.js";
 import { Scheduler, SchedulerLoop } from "./scheduler/scheduler.js";
 import { ExecutorLoop } from "./scheduler/executor-loop.js";
 import { WebhookNotifier, NotifierLoop } from "./events/notifier.js";
+import { configuredDestination, deliverableEventTypes } from "./events/destination.js";
 import { RuntimeState } from "./runtime/state.js";
 import { buildApp } from "./api/app.js";
 import { newId } from "./domain/ids.js";
@@ -100,7 +101,13 @@ async function bootstrap(): Promise<void> {
     const backfilled = await monitors.backfillMissingSchedules();
     const recovered = await executions.recoverAbandoned(startedAt, workerId);
     const deliveryLeases = await deliveries.releaseExpiredLeases(startedAt, workerId);
-    const deliveryBackfill = await deliveries.backfillMissingAttempts(startedAt);
+    // A recovered attempt goes where the operator configured, never where a
+    // caller asked: the repository has no configuration, so the destination
+    // decision is made here from the same resolver everything else uses.
+    const deliveryBackfill = await deliveries.backfillMissingAttempts(startedAt, {
+      configured: configuredDestination(config),
+      eventTypes: deliverableEventTypes(config),
+    });
     logger.info(
       { staleLeases, backfilled, recovered, deliveryLeases, deliveryBackfill },
       "startup recovery sweep complete",

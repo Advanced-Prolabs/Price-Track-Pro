@@ -359,7 +359,13 @@ export class WebhookNotifier {
     let nextAttemptAt: Date | null = null;
     if (decision.retry) {
       const { delayMs } = computeRetryDelayMs({
-        attempt: delivery.attempt + 1,
+        // One convention for both retry paths: the number passed here is the
+        // ordinal of the retry being scheduled (1 = the first retry). A delivery
+        // attempt that has just failed is attempt N, so the retry being
+        // scheduled is retry N — the same numbering the executor uses, where an
+        // execution's `attempt` counts retries already made. With a 30 s base
+        // the first retry waits 30 s, the second 60 s, and so on.
+        attempt: delivery.attempt,
         baseDelaySeconds: this.deps.config.webhook.baseDelaySeconds,
         maxDelaySeconds: this.deps.config.webhook.maxDelaySeconds,
         retryAfterMs: input.retryAfterMs,
