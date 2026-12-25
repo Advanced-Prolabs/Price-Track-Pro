@@ -136,6 +136,8 @@ describe("prices a person enters", () => {
 });
 
 describe("shared schedules", () => {
+  // The built-in sale dates, such as Boxing Day, would change the results on those days.
+  beforeAll(async () => { await db.query(`update retailer_promotions set starts_at = starts_at - interval '60 days', ends_at = ends_at - interval '60 days' where retailer_id is null and now() between starts_at and ends_at`); });
   it("gives a hundred customers of one page a single check", async () => {
     const s = await store(1), l = s.listings[0]!; const plan = (await one(`select id from subscription_plans where code = 'premium'`)).id;
     const ids = (await db.query(`insert into auth.users (instance_id, id, aud, role, email, email_confirmed_at, raw_user_meta_data) select '00000000-0000-0000-0000-000000000000', gen_random_uuid(), 'authenticated', 'authenticated', 'crowd' || g || 'x' || $1 || '@example.test', now(), '{}' from generate_series(1, 100) g returning id`, [Date.now()])).rows.map((r) => r.id as string);

@@ -36,17 +36,25 @@ insert into public.system_settings (key, value, description) values
   ('research_alert_confidence', '95', 'Lowest confidence at which a price from a search can send an alert')
 on conflict (key) do nothing;
 
-do $$ declare src text := replace(pg_get_functiondef('public.admin_set_setting(text,jsonb,text)'::regprocedure), chr(13), ''); f record; begin
-  for f in select * from (values
-    ('p_key in (''monitoring_enabled'', ''max_concurrent_jobs'', ''global_min_interval_minutes'')', 'p_key in (''monitoring_enabled'', ''max_concurrent_jobs'', ''global_min_interval_minutes'', ''research_enabled'', ''research_hours'', ''research_monthly_requests'', ''research_daily_runs'', ''research_min_confidence'', ''research_alert_confidence'')'),
-    ('''renewal_reminder_days'', ''admin_requires_mfa'')', '''renewal_reminder_days'', ''admin_requires_mfa'', ''research_enabled'', ''research_hours'', ''research_monthly_requests'', ''research_daily_runs'', ''research_min_confidence'', ''research_alert_confidence'')'),
-    ('''maintenance_mode'', ''admin_requires_mfa'') then', '''maintenance_mode'', ''admin_requires_mfa'', ''research_enabled'') then'),
-    ('if p_key = ''trial_days'' and n not between 1 and 90', 'if p_key = ''research_hours'' and n not between 6 and 720 or p_key = ''research_daily_runs'' and n not between 1 and 50 or p_key in (''research_min_confidence'', ''research_alert_confidence'') and n not between 60 and 100 or p_key = ''trial_days'' and n not between 1 and 90')) x(old, new) loop
-    if strpos(src, f.old) = 0 then raise exception 'Unexpected version of admin_set_setting'; end if;
-    src := replace(src, f.old, f.new);
-  end loop;
-  execute src;
+/* These settings have a function of their own, so that the general one stays as it is. */
+create function public.admin_set_search_setting(p_key text, p_value jsonb, p_reason text) returns void language plpgsql security definer set search_path = '' as $$
+declare why text; o jsonb; n int;
+begin
+  if not (private.has_permission('system.write') or private.has_permission('operations.write')) then raise exception 'forbidden' using errcode = '42501'; end if;
+  why := private.reason(p_reason);
+  select value into o from public.system_settings where key = p_key for update;
+  if p_key is null or p_key not in ('elsewhere_enabled', 'research_enabled', 'research_hours', 'research_monthly_requests', 'research_daily_runs', 'research_min_confidence', 'research_alert_confidence') or o is null then raise exception 'setting_locked'; end if;
+  if p_key in ('elsewhere_enabled', 'research_enabled') then
+    if jsonb_typeof(p_value) is distinct from 'boolean' then raise exception 'bad_input'; end if;
+  else
+    if jsonb_typeof(p_value) is distinct from 'number' or p_value::text !~ '^\d{1,6}$' then raise exception 'bad_input'; end if; n := p_value::text::int;
+    if p_key = 'research_hours' and n not between 6 and 720 or p_key = 'research_daily_runs' and n not between 1 and 50 or p_key in ('research_min_confidence', 'research_alert_confidence') and n not between 60 and 100 then raise exception 'bad_input'; end if;
+  end if;
+  if o = p_value then raise exception 'no_change'; end if;
+  update public.system_settings set value = p_value, updated_by = auth.uid(), updated_at = now() where key = p_key;
+  perform private.audit('setting.update', 'setting', p_key, o, p_value, why);
 end $$;
+revoke execute on function public.admin_set_search_setting(text, jsonb, text) from public, anon; grant execute on function public.admin_set_search_setting(text, jsonb, text) to authenticated;
 
 /* On when it is switched on and the tracker that runs now has a search service. Without one, nothing is promised to anybody. */
 create function public.research_on() returns boolean language sql stable security definer set search_path = '' as $$

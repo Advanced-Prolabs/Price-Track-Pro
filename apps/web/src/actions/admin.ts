@@ -121,7 +121,7 @@ export async function saveProduct(_: FormState, f: FormData) { return run("admin
 export async function retryDelivery(_: FormState, f: FormData) { return run("admin_retry_delivery", { p_id: id(f), ...reason(f) }, "Email queued again."); }
 
 // System
-export async function saveSetting(_: FormState, f: FormData): Promise<FormState> { const v = s(f, "value"), p_value = v === "true" ? true : v === "false" ? false : int(f, "value"); return p_value === null ? { message: "Enter a whole number." } : run("admin_set_setting", { p_key: s(f, "key"), p_value, ...reason(f) }, "Setting saved."); }
+export async function saveSetting(_: FormState, f: FormData): Promise<FormState> { const v = s(f, "value"), p_value = v === "true" ? true : v === "false" ? false : int(f, "value"); return p_value === null ? { message: "Enter a whole number." } : run(/^(research|elsewhere)_/.test(s(f, "key")) ? "admin_set_search_setting" : "admin_set_setting", { p_key: s(f, "key"), p_value, ...reason(f) }, "Setting saved."); }
 const GST_NOT_SENT = "The payment provider's running plans weren't all updated. Use “Send GST setting again”.";
 export async function saveBusiness(_: FormState, f: FormData): Promise<FormState> {
   const { db } = await adminSession(), gst = on(f, "gst_registered"), before = (await db.rpc("business_details")).data as { gst_registered: boolean } | null;
