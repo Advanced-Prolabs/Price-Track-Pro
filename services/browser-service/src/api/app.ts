@@ -65,7 +65,14 @@ export interface AppDeps {
   audit: AuditRepository;
   metrics: MetricsRepository;
   instances: InstanceRepository;
-  notifier: { replay(eventId: string, callbackUrl: string): Promise<boolean> };
+  notifier: {
+    replay(
+      eventId: string,
+      callbackUrl: string,
+      ownerId: string,
+      destinationKind?: "price_track" | "generic",
+    ): Promise<boolean>;
+  };
   runtime: RuntimeState;
   sessions: SessionRepository;
   sessionManager: SessionManager;
@@ -799,9 +806,16 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   });
 
   // ---- events (pull API + replay) ----------------------------------------------
+  //
+  // Every event route is owner-scoped. The owner comes from the authenticated
+  // API key, never from the request, so a caller cannot read, replay or even
+  // confirm the existence of another owner's event: a foreign event id is
+  // reported as NOT_FOUND rather than FORBIDDEN.
   app.get("/api/v1/events", async (request, reply) => {
+    const ownerId = ownerOf(request);
     const query = parseOrThrow(listEventsQuerySchema, request.query);
     const events = await deps.events.listAfter({
+      ownerId,
       after: query.after,
       limit: query.limit,
       monitorId: query.monitorId,
@@ -817,32 +831,102 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     });
   });
 
+  app.get("/api/v1/events/:eventId", async (request, reply) => {
+    const ownerId = ownerOf(request);
+    const { eventId } = request.params as { eventId: string };
+    const event = await deps.events.findByIdForOwner(eventId, ownerId);
+    if (!event) throw new ServiceError("NOT_FOUND_RESOURCE", `Event ${eventId} was not found`, 404, { eventId });
+    const deliveries = await deps.deliveries.listForEvent(eventId);
+    reply.status(200).send({
+      ...presentEvent(event),
+      attempts: deliveries.map((delivery) => ({
+        attempt: delivery.attempt,
+        status: delivery.status,
+        destinationKind: delivery.destinationKind,
+        attemptedAt: delivery.attemptedAt ? delivery.attemptedAt.toISOString() : null,
+        responseStatus: delivery.responseStatus,
+        ackResult: delivery.ackResult,
+        ackReason: delivery.ackReason,
+        ackDuplicate: delivery.ackDuplicate,
+        failureReason: delivery.failureReason,
+        errorMessage: delivery.errorMessage,
+        nextAttemptAt: delivery.nextAttemptAt ? delivery.nextAttemptAt.toISOString() : null,
+      })),
+    });
+  });
+
   app.post("/api/v1/events/:eventId/replay", async (request, reply) => {
+    const ownerId = ownerOf(request);
     const { eventId } = request.params as { eventId: string };
     const body = parseOrThrow(replayEventSchema, request.body ?? {});
-    const event = await deps.events.findById(eventId);
+    // Owner-scoped lookup: another owner's event does not exist for this caller.
+    const event = await deps.events.findByIdForOwner(eventId, ownerId);
     if (!event) throw new ServiceError("NOT_FOUND_RESOURCE", `Event ${eventId} was not found`, 404, { eventId });
 
-    let callbackUrl = body.callbackUrl;
-    if (!callbackUrl) {
+    // When Price Track is the configured receiver the destination is
+    // operator-controlled, so a caller cannot name one; a caller-supplied
+    // callbackUrl is refused rather than silently ignored.
+    const configuredReceiver = config.priceTrack.enabled;
+    const callbackUrl = body.callbackUrl;
+    let destinationKind: "price_track" | "generic";
+    let resolvedCallbackUrl: string;
+
+    if (configuredReceiver) {
+      if (callbackUrl !== undefined) {
+        throw new ServiceError(
+          "VALIDATION_ERROR",
+          "This service delivers events to the configured Price Track receiver; a callbackUrl cannot be supplied",
+          400,
+          { eventId },
+        );
+      }
+      destinationKind = "price_track";
+      resolvedCallbackUrl = monitorCallbackUrlOrSelf(event);
+    } else if (callbackUrl !== undefined) {
+      destinationKind = "generic";
+      resolvedCallbackUrl = callbackUrl;
+    } else {
       const monitor = await deps.monitors.findById(event.monitorId, { includeDeleted: true });
       if (!monitor) {
         throw new ServiceError("CONFLICT", "The event's monitor no longer exists; supply callbackUrl explicitly", 409, { eventId });
       }
-      callbackUrl = monitor.callbackUrl;
+      destinationKind = "generic";
+      resolvedCallbackUrl = monitor.callbackUrl;
     }
-    const validated = await validateCallbackUrl(callbackUrl);
-    const replayed = await deps.notifier.replay(eventId, validated);
-    if (!replayed) throw new ServiceError("NOT_FOUND_RESOURCE", `Event ${eventId} was not found`, 404);
-    logger.info({ eventId, callbackUrl: validated }, "event replay queued");
+
+    // The destination is re-validated at replay time, not only at registration
+    // time: the SSRF policy may have tightened since the monitor was created.
+    const validated = destinationKind === "price_track" ? resolvedCallbackUrl : await validateCallbackUrl(resolvedCallbackUrl);
+    const replayed = await deps.notifier.replay(eventId, validated, ownerId, destinationKind);
+    if (!replayed) throw new ServiceError("NOT_FOUND_RESOURCE", `Event ${eventId} was not found`, 404, { eventId });
+    logger.info({ eventId, destinationKind, destination: describeDestinationHost(validated) }, "event replay queued");
     reply.status(202).send({
       eventId,
       status: "queued",
-      callbackUrl: validated,
+      destinationKind,
+      // Never echo a signed destination or a credential back to the caller.
+      callbackUrl: destinationKind === "price_track" ? null : validated,
       deliveryStatus: "pending",
       replayedAt: now().toISOString(),
     });
   });
+
+  /** The stored callback URL, used only to keep delivery_kind bookkeeping honest. */
+  function monitorCallbackUrlOrSelf(event: { monitorId: string }): string {
+    // The Price Track endpoint is resolved from configuration at send time, so
+    // the value persisted on the delivery row is a placeholder that is never
+    // used as a URL for this kind.
+    return `price_track://${event.monitorId}`;
+  }
+
+  /** A host-only description of a destination, for logs. No path, no query, no secret. */
+  function describeDestinationHost(url: string): string {
+    try {
+      return new URL(url).host;
+    } catch {
+      return "invalid";
+    }
+  }
 
   // ---- status and metrics ------------------------------------------------------
   app.get("/api/v1/status", async (_request, reply) => {

@@ -227,4 +227,12 @@ export interface OutboundEventRecord {
   deliveryStatus: DeliveryStatus;
   createdAt: Date;
   updatedAt: Date;
+  /** Authenticated key fingerprint that owns the monitor this event came from. */
+  ownerId: string | null;
+  /** Price observation this event reports, when the execution recorded one. */
+  observationId: string | null;
+  /** Payload schema version. */
+  schemaVersion: number;
+  /** Stable per-event key used for downstream deduplication. */
+  idempotencyKey: string | null;
 }

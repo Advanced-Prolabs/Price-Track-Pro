@@ -175,6 +175,30 @@ export class ObservationRepository {
     return row ? mapObservation(row) : null;
   }
 
+  /**
+   * The observation immediately before the given execution, or null when the
+   * monitor has never recorded one.
+   *
+   * Change detection uses this, so the comparison is always between the
+   * observation being recorded and the one that preceded it — never against a
+   * price that was read before the monitor was created, and never against an
+   * arbitrary older row.
+   *
+   * `execution_id <> $2` excludes the observation this execution has just
+   * written, so the query is safe to call after recording.
+   */
+  async previousForMonitor(monitorId: string, excludeExecutionId: string): Promise<PriceObservation | null> {
+    const result = await this.db.query<PriceObservationRow>(
+      `select ${COLUMNS} from price_observations
+        where monitor_id = $1 and execution_id <> $2
+        order by observed_at desc, created_at desc
+        limit 1`,
+      [monitorId, excludeExecutionId],
+    );
+    const row = result.rows[0];
+    return row ? mapObservation(row) : null;
+  }
+
   async countForMonitor(monitorId: string): Promise<number> {
     const result = await this.db.query<{ count: string }>(
       `select count(*)::text as count from price_observations where monitor_id = $1`,

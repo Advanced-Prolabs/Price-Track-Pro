@@ -13,6 +13,12 @@ export const EVENT_ID_HEADER = "x-pricetrack-event-id";
 export const EVENT_TYPE_HEADER = "x-pricetrack-event-type";
 export const DELIVERY_ATTEMPT_HEADER = "x-pricetrack-delivery-attempt";
 export const TIMESTAMP_HEADER = "x-pricetrack-timestamp";
+/**
+ * Stable per-event key. A receiver that keeps its own ledger can deduplicate on
+ * this instead of parsing the payload. The Price Track receiver deduplicates on
+ * eventId inside the body and ignores this header.
+ */
+export const IDEMPOTENCY_KEY_HEADER = "x-pricetrack-idempotency-key";
 
 export const DEFAULT_TOLERANCE_SECONDS = 300;
 

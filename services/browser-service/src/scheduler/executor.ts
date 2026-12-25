@@ -24,7 +24,9 @@ import { resolveAdapter } from "../retailers/adapter.js";
 import { allAdapters } from "../retailers/adapters/index.js";
 import { siteKeyOf } from "../security/url-policy.js";
 import { searchFallback } from "../browser/search-fallback.js";
-import { buildPriceResultEvent } from "../events/payload.js";
+import { planExecutionEvents, type PlannedEvent, type ObservationSnapshot } from "../events/payload.js";
+import { planDelivery } from "../events/destination.js";
+import type { Queryable } from "../db/pool.js";
 import { withTransaction } from "../db/pool.js";
 import type { PageKind } from "../browser/detect.js";
 
@@ -174,6 +176,7 @@ export class Executor {
           { status: "failed", errorCode: code, errorMessage: message, diagnostics: { sessionId: monitor.sessionId, sessionHealth: validation.session?.health ?? null } },
           at,
           at,
+          needsIntervention(code) ? { errorCode: code, reason: message } : null,
         );
         await this.deps.monitors.recordOutcome(monitor.id, {
           lastStatus: "failed",
@@ -217,7 +220,19 @@ export class Executor {
       return "ambiguous";
     }
 
-    await this.persistFailure(execution, monitor, outcome, startedAt, finishedAt);
+    await this.persistFailure(
+      execution,
+      monitor,
+      outcome,
+      startedAt,
+      finishedAt,
+      needsIntervention(outcome.errorCode)
+        ? {
+            errorCode: outcome.errorCode ?? "INTERNAL_ERROR",
+            reason: outcome.errorMessage ?? "Human interaction is required before this monitor can run again",
+          }
+        : null,
+    );
 
     // A CAPTCHA, a login wall, a refusal or an expired session needs a human.
     // The monitor is held for intervention and the schedule is cleared, so the
@@ -402,8 +417,8 @@ export class Executor {
   }
 
   /**
-   * Commits the execution result, its observation, its event and its first
-   * delivery attempt together. Nothing is written if any part fails.
+   * Commits the execution result, its observation, its events and their first
+   * delivery attempts together. Nothing is written if any part fails.
    */
   private async persistSuccess(
     execution: ExecutionRecord,
@@ -411,13 +426,11 @@ export class Executor {
     outcome: ExecutionOutcome,
     startedAt: Date,
     finishedAt: Date,
+    intervention?: { errorCode: string; reason: string } | null,
   ): Promise<void> {
-    const eventId = newEventId();
     await withTransaction(this.deps.pool, async (client) => {
       const executions = new ExecutionRepository(client);
       const observations = new ObservationRepository(client);
-      const events = new EventRepository(client);
-      const deliveries = new DeliveryRepository(client);
 
       const saved = await executions.markSuccess(
         execution.id,
@@ -435,6 +448,10 @@ export class Executor {
         startedAt,
         finishedAt,
       );
+
+      // The observation before this one, read before the new row is written, so
+      // the comparison is always against the immediately preceding reading.
+      const previous = await observations.previousForMonitor(monitor.id, execution.id);
 
       const { observation } = await observations.record({
         monitorId: monitor.id,
@@ -455,8 +472,16 @@ export class Executor {
       });
       await executions.setObservationId(saved.id, observation.id);
 
-      const payload = buildPriceResultEvent({
-        eventId,
+      const current: ObservationSnapshot = {
+        price: observation.price,
+        currency: observation.currency,
+        availability: observation.availability,
+      };
+      const previousSnapshot: ObservationSnapshot | null = previous
+        ? { price: previous.price, currency: previous.currency, availability: previous.availability }
+        : null;
+
+      const planned = planExecutionEvents({
         executionId: execution.id,
         monitor,
         status: "success",
@@ -464,16 +489,15 @@ export class Executor {
         observedAt: finishedAt,
         trigger: execution.trigger,
         attempt: execution.attempt,
+        observationId: observation.id,
+        previous: previousSnapshot,
+        current,
+        intervention: intervention ?? null,
+        sourceUrl: outcome.sourceUrl,
+        newId: newEventId,
       });
-      const { event } = await events.createOrGet({
-        id: eventId,
-        eventType: payload.eventType,
-        executionId: execution.id,
-        monitorId: monitor.id,
-        productId: monitor.productId,
-        payload: payload as unknown as Record<string, unknown>,
-      });
-      await deliveries.enqueueForEvent(event.id, monitor.callbackUrl, new Date());
+
+      await this.recordPlannedEvents(client, { execution, monitor, planned });
     });
   }
 
@@ -484,11 +508,8 @@ export class Executor {
     startedAt: Date,
     finishedAt: Date,
   ): Promise<void> {
-    const eventId = newEventId();
     await withTransaction(this.deps.pool, async (client) => {
       const executions = new ExecutionRepository(client);
-      const events = new EventRepository(client);
-      const deliveries = new DeliveryRepository(client);
 
       await executions.markAmbiguous(
         execution.id,
@@ -503,8 +524,8 @@ export class Executor {
         startedAt,
         finishedAt,
       );
-      const payload = buildPriceResultEvent({
-        eventId,
+
+      const planned = planExecutionEvents({
         executionId: execution.id,
         monitor,
         status: "ambiguous",
@@ -512,16 +533,10 @@ export class Executor {
         observedAt: finishedAt,
         trigger: execution.trigger,
         attempt: execution.attempt,
+        newId: newEventId,
       });
-      const { event } = await events.createOrGet({
-        id: eventId,
-        eventType: payload.eventType,
-        executionId: execution.id,
-        monitorId: monitor.id,
-        productId: monitor.productId,
-        payload: payload as unknown as Record<string, unknown>,
-      });
-      await deliveries.enqueueForEvent(event.id, monitor.callbackUrl, new Date());
+
+      await this.recordPlannedEvents(client, { execution, monitor, planned });
     });
   }
 
@@ -531,12 +546,10 @@ export class Executor {
     outcome: ExecutionOutcome,
     startedAt: Date,
     finishedAt: Date,
+    intervention?: { errorCode: string; reason: string } | null,
   ): Promise<void> {
-    const eventId = newEventId();
     await withTransaction(this.deps.pool, async (client) => {
       const executions = new ExecutionRepository(client);
-      const events = new EventRepository(client);
-      const deliveries = new DeliveryRepository(client);
 
       await executions.markFailed(
         execution.id,
@@ -549,8 +562,8 @@ export class Executor {
         startedAt,
         finishedAt,
       );
-      const payload = buildPriceResultEvent({
-        eventId,
+
+      const planned = planExecutionEvents({
         executionId: execution.id,
         monitor,
         status: "failed",
@@ -558,16 +571,11 @@ export class Executor {
         observedAt: finishedAt,
         trigger: execution.trigger,
         attempt: execution.attempt,
+        intervention: intervention ?? null,
+        newId: newEventId,
       });
-      const { event } = await events.createOrGet({
-        id: eventId,
-        eventType: payload.eventType,
-        executionId: execution.id,
-        monitorId: monitor.id,
-        productId: monitor.productId,
-        payload: payload as unknown as Record<string, unknown>,
-      });
-      await deliveries.enqueueForEvent(event.id, monitor.callbackUrl, new Date());
+
+      await this.recordPlannedEvents(client, { execution, monitor, planned });
     });
   }
 
@@ -582,11 +590,7 @@ export class Executor {
       const executions = new ExecutionRepository(client);
       const cancelled = await executions.markCancelled(execution.id, code, message);
       if (!cancelled || !monitor) return;
-      const events = new EventRepository(client);
-      const deliveries = new DeliveryRepository(client);
-      const eventId = newEventId();
-      const payload = buildPriceResultEvent({
-        eventId,
+      const planned = planExecutionEvents({
         executionId: execution.id,
         monitor,
         status: "failed",
@@ -594,17 +598,58 @@ export class Executor {
         observedAt: this.now(),
         trigger: execution.trigger,
         attempt: execution.attempt,
+        newId: newEventId,
       });
+      await this.recordPlannedEvents(client, { execution, monitor, planned });
+    });
+  }
+
+  /**
+   * Writes the planned events and their first delivery attempts.
+   *
+   * Every event is stamped with the monitor's owner and with the observation it
+   * reports, and every event gets at most one attempt per destination contract.
+   * An event type the configured receiver cannot accept gets no attempt — it
+   * stays in the outbox and on the pull API rather than being sent to a
+   * receiver that would refuse it.
+   *
+   * All of this happens inside the caller's transaction, so an event either
+   * commits with the execution result or not at all.
+   */
+  private async recordPlannedEvents(
+    client: Queryable,
+    input: { execution: ExecutionRecord; monitor: MonitorRecord; planned: PlannedEvent[] },
+  ): Promise<void> {
+    const events = new EventRepository(client);
+    const deliveries = new DeliveryRepository(client);
+    const { execution, monitor, planned } = input;
+
+    for (const plannedEvent of planned) {
       const { event } = await events.createOrGet({
-        id: eventId,
-        eventType: payload.eventType,
+        id: plannedEvent.eventId,
+        eventType: plannedEvent.eventType,
         executionId: execution.id,
         monitorId: monitor.id,
         productId: monitor.productId,
-        payload: payload as unknown as Record<string, unknown>,
+        payload: plannedEvent.payload,
+        ownerId: monitor.ownerId,
+        observationId: plannedEvent.observationId,
+        schemaVersion: plannedEvent.schemaVersion,
+        idempotencyKey: plannedEvent.idempotencyKey,
       });
-      await deliveries.enqueueForEvent(event.id, monitor.callbackUrl, new Date());
-    });
+
+      // A conflict means this event already existed (a replayed write); it keeps
+      // its original attempt, so no second attempt is created here.
+      if (event.id !== plannedEvent.eventId) continue;
+
+      const plan = planDelivery(this.deps.config, plannedEvent.eventType, monitor.callbackUrl);
+      if (!plan) continue;
+
+      await deliveries.enqueueForEvent(event.id, plan.callbackUrl, new Date(), {
+        destinationKind: plan.kind,
+        idempotencyKey: plannedEvent.idempotencyKey,
+      });
+    }
   }
 
   /** Enqueues a retry for transient failures, with exponential backoff. */
