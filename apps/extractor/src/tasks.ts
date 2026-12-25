@@ -2,7 +2,7 @@ import http from "node:http";
 import {
   parseTask, taskOutcome, verifyTaskSignature,
   TASK_ANSWER_KEEP_MS, TASK_MAX_BYTES, TASK_PATH, TASK_TOLERANCE_SECONDS,
-  type AnalystTask, type TaskResult,
+  type AnalystTask,
 } from "@ptp/engine";
 import type { ExtractRequest, ExtractResponse } from "./service";
 
