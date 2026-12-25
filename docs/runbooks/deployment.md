@@ -47,6 +47,26 @@ Then open `/admin`. We recommend turning on two-step sign-in under My sign-in th
 - [ ] A test purchase, refund and cancellation went through in Stripe test mode
 - [ ] A backup was restored into a spare project
 
+## Optional: price search for stores that refuse us
+
+This is off and nothing else needs it. Google may ask for money up front: at sign-up it asked us for a $40 hold on the card, and it needs billing details even for free use. Without it, the app follows the same model at stores that allow our checks.
+
+Google's [Agent Search](https://cloud.google.com/generative-ai-app-builder/pricing) gives 10,000 free website searches a month, then charges. The tracker stops at 9,000 (`research_monthly_requests`). Have someone read Google's service terms for storing results before opening to the public: we keep raw answers for 7 days and prices found for good.
+
+1. Run the database file for `20261223004000_price_research.sql`.
+2. In Google Cloud, make a project with billing on, and set a budget alert. Turn on the Discovery Engine API.
+3. In AI Applications, create a data store of the kind "Website content". Leave advanced website indexing **off**. Add one address per store: `www.jbhifi.com.au/*`, `www.harveynorman.com.au/*`, `www.binglee.com.au/*`, `www.thegoodguys.com.au/*`, `www.myer.com.au/*`, `www.abcbullion.com/*`.
+4. Create a search app for websites with Enterprise edition on and connect that data store.
+5. Under APIs and services, Credentials, make an API key limited to the Discovery Engine API.
+6. Give the tracker both settings, in `alerts.env` beside the Docker start file or in Render, and start it again. Its log then says `"search":"google"`.
+
+```
+SEARCH_GOOGLE_APP=projects/PROJECT/locations/global/collections/default_collection/engines/APP
+SEARCH_GOOGLE_KEY=...
+```
+
+A new store needs its address added in step 3, or it finds nothing.
+
 ## Connecting an outside price supplier
 Install the database file first, then the website. In the admin area open Browser intelligence, Price suppliers, and make the connection. Give the address and the key to the supplier by separate private routes: the key is shown once. They run `node scripts/price-feed/price-feed.mjs test`, `practice` and `products`. Set the connection live only after those work. Close stops it at once and for good. A replaced key keeps working for 24 hours for what they send. Requests we send are signed with the new key at once. For prices that people type in, choose Entered by staff, and enter their address under Where we ask. Never choose it for a tool that reads pages by itself. The written reason must be a right to use the prices: a supplier that copies pages from a store that refused us isn't a permitted source.
 

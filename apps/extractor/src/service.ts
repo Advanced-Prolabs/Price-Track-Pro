@@ -234,8 +234,9 @@ export class ExtractionService {
   }
 
   /** Fetches a feed or a data provider's answer. An administrator set up the address and recorded why it may be used. */
-  async download(q: { url: string; header: string; secret: string | null; maxBytes: number }): Promise<{ status: number; body: string }> {
-    const f = await fetchPage(q.url, { proxy: this.proxy, userAgent: this.userAgent, allowHosts: this.o.allowHosts, accept: "*/*", anyType: true, timeoutMs: 90_000, maxBytes: Math.min(q.maxBytes, 40_000_000), headers: q.secret ? { [q.header]: q.secret } : undefined });
+  async download(q: { url: string; header: string; secret: string | null; maxBytes: number; /** A store's own public file: its robots.txt decides, and a refusal is an answer. */ store?: boolean }): Promise<{ status: number; body: string }> {
+    if (q.store) try { await this.gate(q.url); } catch (e) { throw e instanceof Disallowed ? new Error("page_not_allowed") : e; }
+    const f = await fetchPage(q.url, { proxy: this.proxy, userAgent: this.userAgent, allowHosts: this.o.allowHosts, onHop: q.store ? (u) => this.gate(u.href) : undefined, accept: "*/*", anyType: true, timeoutMs: 90_000, maxBytes: Math.min(q.maxBytes, 40_000_000), headers: q.secret ? { [q.header]: q.secret } : undefined });
     return { status: f.status, body: f.body };
   }
 

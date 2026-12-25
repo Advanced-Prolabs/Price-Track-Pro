@@ -56,6 +56,12 @@ customer ─ website (Vercel) ─ Supabase (accounts, data, rules, job queue)
 
 **Rules in use are tested again.** After each new release, after a change of `RULES_VERSION`, and every week, the approved version of each store is replayed on its saved pages. No store is visited. A wrong reading raises a task, and the rules stay in use until a person decides.
 
+**The same model is followed where it may be read.** When a followed store refuses us, `elsewhere.ts` looks for the exact model number at stores that allow our checks. It uses pages we already know, then the page lists (sitemaps) that those stores publish in robots.txt, read once a week with the store's spacing. A page that shows the model in its address is opened once, as an ordinary visit, and `isSameModel` refuses other endings, parts, used goods and bundles. Up to three stores are added to the customer's product, marked `auto`, within their plan. The price is always named as that store's own. A store that the customer removes isn't added again. It needs no account or key. The schedule queues each round as a job of the kind `elsewhere` (`private.queue_elsewhere`), only while somebody needs it and only for a tracker whose heartbeat lists that ability (`turn.ts`).
+
+**A store that can't be read can also be searched.** This part is optional and off without a key. When a store refuses, is restricted or can't be read, the tracker runs a `research` job: it asks Google's Agent Search, an official service over Google's own index, about that one store. `research.ts` in the engine decides by fixed rules, without AI, so it can't invent a price. It wants the exact model, refuses parts, used goods, other variants and other stores' prices, and names every way to fail. The result is saved in `price_observations` with the channel `search`, the status `probable`, the query, the address and every candidate. It never becomes `current_cents`, never enters the daily history, and always reads as not verified at the store. `research_hours`, `research_monthly_requests`, `research_daily_runs` and the two confidence limits are system settings. Each question is a row in `search_requests`: the audit record, the cache and the count.
+
+**The search service can be replaced.** `SearchProvider` has two methods. We don't read Google's result pages, a chat website, or a store's page through a cache, because those get round a refusal. A paid service with AI can be added there later.
+
 **Alerts fire once.** A rule fires on a confirmed price, then waits until the price moves away and back. Each message has a unique key. An SMS whose outcome is unknown is not repeated.
 
 ## Security
@@ -74,5 +80,7 @@ customer ─ website (Vercel) ─ Supabase (accounts, data, rules, job queue)
 ## Limits today
 
 - One database claims jobs, so throughput is bounded by `max_concurrent_jobs` and store delays. It has not been load tested.
+- Looking elsewhere needs a model number in the link or name, and in the other store's address. It can't help with a store's own products, unbranded goods, or products that only refusing stores sell.
+- Price search covers only the stores listed in the Google data store. It sees no Google Shopping prices, many results show no price, and a result can be days old.
 - OCR and AI help are not built. The place for AI is to suggest a configuration, which would go through the same tests and approval.
 - Reading a real page takes about 6 to 7 seconds of browser time and 1.2 MB (Appliances Online). Visits that need no browser are far cheaper.

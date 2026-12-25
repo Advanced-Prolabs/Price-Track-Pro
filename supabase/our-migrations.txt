@@ -26,5 +26,7 @@
 20261222005400_browser_diagnostics.sql
 20261223001000_assisted_capture.sql
 20261223003000_remove_capture.sql
+20261223004000_price_research.sql
+20261223005000_same_model_elsewhere.sql
 20261224001000_price_suppliers.sql
 20261225000500_ask_suppliers.sql

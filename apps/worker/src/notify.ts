@@ -43,7 +43,7 @@ export function render(template: string, d: Record<string, any>, app: string): {
     const { title, body } = describeAlert(d as Parameters<typeof describeAlert>[0]);
     const link = `${app}/products/${d.monitored_product_id}`;
     const target = d.threshold_cents ? `Your target: ${money(d.threshold_cents)}.` : d.threshold_pct ? `Your alert: ${Number(d.threshold_pct)}% change.` : "";
-    return { subject: title, lines: [body, target, `Checked and confirmed ${when(d.observed_at)}. The retailer may have changed the price since, so check it before you buy.`].filter(Boolean), button: ["View price history", link], sms: `${`Price Track Pro: ${title}. ${d.type === "back_in_stock" ? "" : body}`.trim().slice(0, 220)} ${link}` };
+    return { subject: title, lines: [body, target, `${d.searched ? "Found in search results" : "Checked and confirmed"} ${when(d.observed_at)}. The retailer may have changed the price since, so check it before you buy.`].filter(Boolean), button: ["View price history", link], sms: `${`Price Track Pro: ${title}. ${d.type === "back_in_stock" ? "" : body}`.trim().slice(0, 220)} ${link}` };
   }
   return { subject: String(d.title ?? "Price Track Pro"), lines: [String(d.body ?? "")], button: d.link ? ["Open Price Track Pro", `${app}${d.link}`] : undefined, sms: "" };
 }

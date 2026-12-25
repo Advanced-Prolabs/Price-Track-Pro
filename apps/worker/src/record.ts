@@ -99,7 +99,7 @@ export async function recordReading(tx: Tx, o: { listingId: string; jobId: strin
 /** The stored reading that says the same as this one, if it is recent. */
 async function sameAsLast(tx: Tx, l: ListingRow, a: Assessment, r: ExtractionResult, now: Date): Promise<string | null> {
   if (a.status !== "confirmed" || r.method === "human") return null;
-  const o = (await tx.query(`select id, status, amount_cents, currency, original_cents, member_cents, stock, observed_at from price_observations where listing_id = $1 order by observed_at desc limit 1`, [l.id])).rows[0];
+  const o = (await tx.query(`select id, status, amount_cents, currency, original_cents, member_cents, stock, observed_at from price_observations where listing_id = $1 and channel is distinct from 'search' order by observed_at desc limit 1`, [l.id])).rows[0];
   return o && o.status === "confirmed" && o.amount_cents === r.amountCents && o.currency === r.currency && o.original_cents === r.originalCents && o.member_cents === r.memberCents && o.stock === r.stock && now.getTime() - o.observed_at.getTime() < 6 * 3_600_000 ? o.id : null;
 }
 
@@ -119,7 +119,8 @@ async function demand(tx: Tx, l: ListingRow, price: number | null, now: Date) {
     promotion: w.promotion as boolean, load: w.load as number, profiles: { ...DEFAULT_PROFILES, ...w.profiles } as Profiles };
 }
 
-async function raiseAlerts(tx: Tx, before: ListingRow, c: { observationId: string; now: Date; priceChanged: boolean; stockChanged: boolean }): Promise<number> {
+/** `searched` is a price from a search service. It stands in for this page's price only here, and every message says where it came from. */
+export async function raiseAlerts(tx: Tx, before: ListingRow, c: { observationId: string; now: Date; priceChanged: boolean; stockChanged: boolean; searched?: { cents: number; previous: number | null } }): Promise<number> {
   const { rows: rules } = await tx.query(
     `select r.*, m.user_id, m.name as item, p.phone_verified_at, p.timezone, np.email_alerts, np.sms_alerts, np.quiet_start, np.quiet_end, sp.sms_per_month from monitored_listings ml
        join monitored_products m on m.id = ml.monitored_product_id and m.status = 'active' join monitoring_rules r on r.monitored_product_id = m.id and r.status <> 'paused' join profiles p on p.id = m.user_id
@@ -132,6 +133,7 @@ async function raiseAlerts(tx: Tx, before: ListingRow, c: { observationId: strin
       const { rows } = await tx.query(`select l.id, l.current_cents, l.previous_cents, l.low_cents, l.discount_pct, l.stock, l.currency, ml.start_cents, r.name as retailer from monitored_listings ml join product_listings l on l.id = ml.listing_id join retailers r on r.id = l.retailer_id where ml.monitored_product_id = $1`, [x.monitored_product_id]);
       views = rows.map((l) => {
         const changed = l.id === before.id;
+        if (changed && c.searched) return { listingId: l.id, currentCents: c.searched.cents, previousCents: c.searched.previous, startCents: l.start_cents, priorLowCents: null, discountPct: null, stock: l.stock, previousStock: l.stock, retailer: l.retailer, currency: "AUD" };
         return { listingId: l.id, currentCents: l.currency === "AUD" ? l.current_cents : null, previousCents: changed && c.priceChanged ? before.current_cents : null, startCents: l.start_cents,
           priorLowCents: changed && c.priceChanged ? before.low_cents : null, discountPct: l.discount_pct === null ? null : Number(l.discount_pct), stock: l.stock, previousStock: changed ? before.stock : l.stock, retailer: l.retailer, currency: l.currency };
       });
@@ -141,13 +143,14 @@ async function raiseAlerts(tx: Tx, before: ListingRow, c: { observationId: strin
     const out = evaluateRule(rule, { armed: x.armed, lastTriggeredAt: x.last_triggered_at, lastTriggeredCents: x.last_triggered_cents }, before.id, views, c.now);
     if (out.state.armed !== x.armed || out.fire) await tx.query(`update monitoring_rules set armed = $2, last_triggered_at = $3, last_triggered_cents = $4 where id = $1`, [x.id, out.state.armed, out.state.lastTriggeredAt, out.state.lastTriggeredCents]);
     if (!out.fire) continue;
+    const searched = !!c.searched && out.listingId === before.id;
     const v = views.find((y) => y.listingId === out.listingId)!;
     const previous = out.previousCents ?? (v.listingId === before.id && before.current_cents !== v.currentCents ? before.current_cents : null) ?? v.startCents;
     const alert = (await tx.query(`insert into alerts (user_id, rule_id, monitored_product_id, listing_id, observation_id, rule_type, price_cents, previous_cents, threshold_cents, threshold_pct, currency) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'AUD') on conflict do nothing returning id`,
       [x.user_id, x.id, x.monitored_product_id, v.listingId, c.observationId, x.type, v.currentCents, previous, x.threshold_cents, x.threshold_pct])).rows[0]?.id;
     if (!alert) continue;
     sent++;
-    const data = { item: x.item, retailer: v.retailer, type: x.type, price_cents: v.currentCents, previous_cents: previous, threshold_cents: x.threshold_cents, threshold_pct: x.threshold_pct, observed_at: c.now.toISOString(), monitored_product_id: x.monitored_product_id };
+    const data = { item: x.item, retailer: v.retailer, type: x.type, price_cents: v.currentCents, previous_cents: previous, threshold_cents: x.threshold_cents, threshold_pct: x.threshold_pct, observed_at: c.now.toISOString(), monitored_product_id: x.monitored_product_id, searched };
     const wantsSms = x.channels.includes("sms") && x.sms_alerts && x.phone_verified_at;
     const channels = ["in_app", ...(x.channels.includes("email") && x.email_alerts ? ["email"] : []), ...(wantsSms ? ["sms"] : [])];
     const { title, body } = describeAlert(data);
@@ -165,14 +168,14 @@ async function raiseAlerts(tx: Tx, before: ListingRow, c: { observationId: strin
 
 export const money = (c: number) => new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD" }).format(c / 100);
 
-export function describeAlert(d: { item: string; retailer: string; type: string; price_cents: number | null; previous_cents: number | null }): { title: string; body: string } {
+export function describeAlert(d: { item: string; retailer: string; type: string; price_cents: number | null; previous_cents: number | null; searched?: boolean }): { title: string; body: string } {
   const p = d.price_cents === null ? null : money(d.price_cents);
   if (d.type === "back_in_stock") return { title: `${d.item} is back in stock`, body: `${d.retailer} has it${p ? ` at ${p}` : ""}.` };
   const was = d.previous_cents && d.price_cents && d.previous_cents !== d.price_cents ? d.previous_cents : null;
   const pct = was ? Math.round((Math.abs(d.price_cents! - was) / was) * 1000) / 10 : null;
   const dir = was ? (d.price_cents! < was ? "down" : "up") : null;
   const title = d.type === "cheapest_retailer" ? `${d.retailer} now has the lowest price for ${d.item}` : d.type === "new_low" ? `New lowest price we have seen for ${d.item}` : `${d.item} is ${p} at ${d.retailer}`;
-  return { title, body: `${p} at ${d.retailer}${was ? `, ${dir} ${pct}% from ${money(was)}` : ""}.` };
+  return { title, body: `${p} at ${d.retailer}${was ? `, ${dir} ${pct}% from ${money(was)}` : ""}.${d.searched ? " We found this price in search results and haven't confirmed it at the store." : ""}` };
 }
 
 /** If now falls in the customer's quiet hours, returns when they end. */

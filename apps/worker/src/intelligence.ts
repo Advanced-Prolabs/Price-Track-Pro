@@ -83,7 +83,7 @@ export async function learn(tx: Db, o: Seen): Promise<void> {
 
 async function reviewIfNeeded(tx: Db, o: Seen, pageChanged: boolean) {
   if (!o.listingId) return;
-  const l = (await tx.query(`select l.last_confirmed_at is null as never, (select count(*)::int from price_observations o where o.listing_id = l.id and o.observed_at > coalesce(l.last_confirmed_at, '-infinity')) as since from product_listings l where id = $1`, [o.listingId])).rows[0], r = o.x.result;
+  const l = (await tx.query(`select l.last_confirmed_at is null as never, (select count(*)::int from price_observations o where o.listing_id = l.id and o.channel is distinct from 'search' and o.observed_at > coalesce(l.last_confirmed_at, '-infinity')) as since from product_listings l where id = $1`, [o.listingId])).rows[0], r = o.x.result;
   const kind = reviewKind(r, { status: o.status, checks: o.checks, needsRecheck: false }, { pageChanged, failures: l?.since ?? 0, neverConfirmed: l?.never });
   // A refusal belongs to the store and is raised once for all its pages, in `refused`.
   if (!kind || (kind === "restricted_access" && REFUSALS.includes(r.reason))) return;

@@ -52,7 +52,7 @@ export function createServer(service: Service, token: string, maxActive = 6): ht
         }
         case "/v1/download": {
           const header = text(b.header, 40); if (!url || (header && !/^[a-z0-9-]+$/.test(header))) return send(res, 400, { error: "bad_url" });
-          return send(res, 200, await service.download!({ url, header: header ?? "authorization", secret: text(b.secret, 2000), maxBytes: num(b.maxBytes) || 2_000_000 }));
+          return send(res, 200, await service.download!({ url, header: header ?? "authorization", secret: text(b.secret, 2000), maxBytes: num(b.maxBytes) || 2_000_000, store: b.store === true }));
         }
         case "/v1/session/open": {
           if (!url || !id) return send(res, 400, { error: "bad_url" });
