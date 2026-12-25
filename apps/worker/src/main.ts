@@ -9,6 +9,7 @@ import type { Diagnoser } from "./diagnose";
 import type { Replayer } from "./intelligence";
 import { relayOperator, type OperatorBrowser } from "./operator";
 import { dispatch, providersFromEnv } from "./notify";
+import { runAnalyst, type AnalystOptions } from "./analyst";
 import { databaseSsl } from "./ssl";
 import { Turn } from "./turn";
 
@@ -23,6 +24,9 @@ const log = (level: "info" | "warn" | "error", msg: string, extra: object = {}) 
 const db = new pg.Pool({ connectionString: need("DATABASE_URL"), max: Number(process.env.DB_POOL ?? 8), ssl: databaseSsl(need("DATABASE_URL"), process.env) });
 db.on("error", (e) => log("error", "database connection lost", { error: e.message }));
 const extractorUrl = need("EXTRACTOR_URL"), token = need("EXTRACTOR_TOKEN"), appUrl = need("APP_URL").replace(/\/$/, "");
+/** Where the reader takes signed tasks. It answers on its own port, with a secret of its own. */
+const taskSecret = process.env.EXTRACTOR_TASK_SECRET || (process.env.EXTRACTOR_TASK_SECRET_FILE ? readFileSync(process.env.EXTRACTOR_TASK_SECRET_FILE, "utf8").trim() : "");
+const taskUrl = process.env.EXTRACTOR_TASK_URL || (() => { try { const u = new URL(extractorUrl); return `${u.protocol}//${u.hostname}:${process.env.TASK_PORT ?? 8082}`; } catch { return ""; } })();
 const slots = Number(process.env.WORKER_SLOTS ?? 4), id = `${process.env.HOSTNAME ?? "worker"}-${randomUUID().slice(0, 8)}`, turn = new Turn(db, id);
 const providers = providersFromEnv(process.env);
 let stopping = false, waiting: boolean | null = null, running = 0, done = 0, lastOk = Date.now();
@@ -83,6 +87,18 @@ if (!providers.sms) log("warn", "SMS is off: set TWILIO_ACCOUNT_SID, TWILIO_AUTH
 for (let i = 0; i < slots; i++) void slot();
 void (async () => { while (!stopping) { await beat().catch((e: Error) => log("error", "heartbeat failed", { error: e.message })); await pause(15_000); } })();
 void every(30_000, "schedule", async (c) => { await c.query(`select private.recover_jobs()`); await c.query(`select private.recover_browser()`); const n = (await c.query(`select private.enqueue_due_checks(500) as n`)).rows[0].n; if (n) log("info", "checks queued", { n }); });
+/** The analyst: queue the pages customers follow, send each one signed task to the reader, deliver what it reads. */
+const analystSetup = (): AnalystOptions | null => taskSecret && taskUrl
+  ? { id, taskUrl, secret: taskSecret, appUrl, log, leaseSeconds: Number(process.env.ANALYST_LEASE_SECONDS ?? 180), limit: Number(process.env.ANALYST_BATCH ?? 4), timeoutMs: Number(process.env.ANALYST_TIMEOUT_MS ?? 120_000) } : null;
+void every(5_000, "analyst", async (c) => {
+  // Present once its migration is installed. A new release of this program may arrive first.
+  if (!(await c.query(`select to_regprocedure('private.queue_price_requests(integer)') is not null as ok`)).rows[0].ok) return;
+  const o = analystSetup(); if (!o) return;
+  await c.query(`select private.recover_price_requests()`);
+  const queued = (await c.query(`select private.queue_price_requests(200) as n`)).rows[0].n as number;
+  const round = await runAnalyst(db, o);
+  if (queued || round.claimed) log("info", "analyst round", { queued, ...round });
+});
 void every(800, "operator", async (c) => { if (!(await relayOperator(c, operator))) await pause(1200); });
 void every(30_000, "reader", async (c) => { const { startedAt, ...stats } = await reader<{ startedAt: string }>("/v1/stats", null, 10_000);
   await c.query(`insert into browser_workers (reader_id, started_at, stats) values ($1, $2, $3) on conflict (reader_id) do update set last_seen_at = now(), stats = excluded.stats`, [startedAt, startedAt, JSON.stringify(stats)]); });
