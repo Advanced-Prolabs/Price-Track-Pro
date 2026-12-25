@@ -4,7 +4,7 @@ Staging and production each get their own Supabase project, Vercel environment a
 
 ## 1. Supabase
 
-1. `pnpm supabase link --project-ref <ref>`, then `pnpm supabase db push`.
+1. `pnpm supabase link --project-ref <ref>`, then run each new file named in `supabase/our-migrations.txt` in the SQL Editor. Don't use `pnpm supabase db push`: it also installs the files of the analyst's app.
 2. Authentication settings:
    - Site URL: the website address. Redirect URLs: `<website>/auth/confirm**`.
    - Confirm email on. Minimum password length 10. Leaked password check on (Pro plan).
